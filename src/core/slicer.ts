@@ -10,7 +10,7 @@ import type {
 
 export const ALPHA_THRESHOLD = 10;
 export const MIN_LAYERS = 41;
-export const MAX_LAYERS = 90;
+export const MAX_LAYERS = 160;
 export const DEFAULT_LAYERS = 80;
 
 /**
@@ -27,93 +27,224 @@ export function sanitizeAsciiName(raw: string): string {
 }
 
 /**
- * Removes solid/gradient outer background using border flood-fill with color distance tolerance.
+ * Removes ONLY connected exterior/selected background pixels while preserving
+ * character interior regions AND anti-aliased character contour lines (`garis kontur`).
  * Returns a fresh Uint8ClampedArray without mutating the input.
  */
 export function removeBackgroundFloodFill(
   rgba: Uint8ClampedArray,
   width: number,
   height: number,
-  tolerance: number
+  tolerance: number,
+  extraSeeds: Array<{ x: number; y: number }> = []
 ): Uint8ClampedArray {
   const out = new Uint8ClampedArray(rgba);
   const total = width * height;
   if (total === 0) return out;
 
-  // Sample 4 corners to estimate dominant backdrop color (or use per-seed reference)
   const visited = new Uint8Array(total);
   const queue = new Int32Array(total);
-  let head = 0;
-  let tail = 0;
 
-  const maxDistSq = (tolerance * 2.55) ** 2 * 3;
+  // True Euclidean RGB distance thresholds (much tighter than channel-summed thresholds)
+  const maxSeedDist = 6 + tolerance * 1.35;
+  const maxSeedDistSq = maxSeedDist * maxSeedDist;
+  const maxStepDist = Math.max(4, 3 + tolerance * 0.55);
+  const maxStepDistSq = maxStepDist * maxStepDist;
 
-  // Compute average border pixel color from corners that are opaque
-  let sumR = 0;
-  let sumG = 0;
-  let sumB = 0;
-  let cornerCount = 0;
-  const cornerIdx = [
-    0,
-    width - 1,
-    (height - 1) * width,
-    height * width - 1,
-  ];
-  for (const idx of cornerIdx) {
-    const p = idx * 4;
-    if (out[p + 3] > ALPHA_THRESHOLD) {
-      sumR += out[p];
-      sumG += out[p + 1];
-      sumB += out[p + 2];
-      cornerCount++;
-    }
-  }
-  // If corners are already transparent, skip destructive flood fill on alpha
-  if (cornerCount === 0) {
-    return out;
-  }
+  // Contour preservation barrier: any pixel that already shifts noticeably from backdrop
+  // AND sits adjacent to a sharp edge is part of an anti-aliased character outline -> keep it!
+  const contourShiftMin = Math.max(5, tolerance * 0.45);
+  const contourShiftMinSq = contourShiftMin * contourShiftMin;
+  const contourNeighborJump = Math.max(18, maxStepDist * 1.75);
+  const contourNeighborJumpSq = contourNeighborJump * contourNeighborJump;
 
-  const refR = sumR / cornerCount;
-  const refG = sumG / cornerCount;
-  const refB = sumB / cornerCount;
-
-  const matchesBg = (pixelIndex: number): boolean => {
-    const p = pixelIndex * 4;
-    if (out[p + 3] <= ALPHA_THRESHOLD) return true;
-    const dr = out[p] - refR;
-    const dg = out[p + 1] - refG;
-    const db = out[p + 2] - refB;
-    return dr * dr + dg * dg + db * db <= maxDistSq;
+  const hasSharpContourNeighbor = (idx: number, x: number, y: number, r: number, g: number, b: number): boolean => {
+    const checkNb = (nbIdx: number) => {
+      const np = nbIdx * 4;
+      if (rgba[np + 3] <= ALPHA_THRESHOLD) return false;
+      const dr = rgba[np] - r;
+      const dg = rgba[np + 1] - g;
+      const db = rgba[np + 2] - b;
+      return dr * dr + dg * dg + db * db > contourNeighborJumpSq;
+    };
+    if (x > 0 && checkNb(idx - 1)) return true;
+    if (x < width - 1 && checkNb(idx + 1)) return true;
+    if (y > 0 && checkNb(idx - width)) return true;
+    if (y < height - 1 && checkNb(idx + width)) return true;
+    return false;
   };
 
-  const enqueue = (idx: number) => {
-    if (!visited[idx] && matchesBg(idx)) {
-      visited[idx] = 1;
-      queue[tail++] = idx;
+  // Helper to run an edge-guarded flood-fill from a single opaque exterior seed pixel
+  const floodFromSeed = (seedIdx: number) => {
+    if (seedIdx < 0 || seedIdx >= total || visited[seedIdx]) return;
+    const sp = seedIdx * 4;
+    // Never seed from already-transparent pixels (prevents crossing alpha margins into character edges)
+    if (out[sp + 3] <= ALPHA_THRESHOLD) return;
+
+    const seedR = rgba[sp];
+    const seedG = rgba[sp + 1];
+    const seedB = rgba[sp + 2];
+    const seedChroma = Math.max(seedR, seedG, seedB) - Math.min(seedR, seedG, seedB);
+    const isNeutralBackdrop = seedChroma < 22;
+    const maxChromaForNeutral = 18 + tolerance * 0.4;
+
+    let head = 0;
+    let tail = 0;
+    visited[seedIdx] = 1;
+    queue[tail++] = seedIdx;
+
+    const tryEnqueue = (currIdx: number, nextIdx: number) => {
+      if (visited[nextIdx]) return;
+      const np = nextIdx * 4;
+      if (out[np + 3] <= ALPHA_THRESHOLD) return;
+
+      // Read from original `rgba` so prior step removals never distort edge/contour checks
+      const nr = rgba[np];
+      const ng = rgba[np + 1];
+      const nb = rgba[np + 2];
+
+      // Gate 1: Must remain within Euclidean RGB distance of starting backdrop seed
+      const sr = nr - seedR;
+      const sg = ng - seedG;
+      const sb = nb - seedB;
+      const seedDistSq = sr * sr + sg * sg + sb * sb;
+      if (seedDistSq > maxSeedDistSq) return;
+
+      // Gate 2: Local step continuity (stops at outlines & color seams)
+      const cp = currIdx * 4;
+      const dr = nr - rgba[cp];
+      const dg = ng - rgba[cp + 1];
+      const db = nb - rgba[cp + 2];
+      if (dr * dr + dg * dg + db * db > maxStepDistSq) return;
+
+      // Gate 3: Protect neutral backdrop from bleeding into pale skin/hair/clothes
+      if (isNeutralBackdrop) {
+        const nChroma = Math.max(nr, ng, nb) - Math.min(nr, ng, nb);
+        if (nChroma > maxChromaForNeutral) return;
+      }
+
+      // Gate 4: Contour line protection (preserve anti-aliased outline edge pixels)
+      if (seedDistSq > contourShiftMinSq) {
+        const nx = nextIdx % width;
+        const ny = (nextIdx - nx) / width;
+        if (hasSharpContourNeighbor(nextIdx, nx, ny, nr, ng, nb)) {
+          return;
+        }
+      }
+
+      visited[nextIdx] = 1;
+      queue[tail++] = nextIdx;
+    };
+
+    while (head < tail) {
+      const idx = queue[head++];
+      const x = idx % width;
+      const y = (idx - x) / width;
+
+      if (x > 0) tryEnqueue(idx, idx - 1);
+      if (x < width - 1) tryEnqueue(idx, idx + 1);
+      if (y > 0) tryEnqueue(idx, idx - width);
+      if (y < height - 1) tryEnqueue(idx, idx + width);
+
+      out[idx * 4 + 3] = 0;
     }
   };
 
-  // Seed all 4 borders
+  // Perimeter scan (top, bottom, left, right)
+  const topLeftRightIndices: number[] = [];
+  const bottomIndices: number[] = [];
   for (let x = 0; x < width; x++) {
-    enqueue(x);
-    enqueue((height - 1) * width + x);
+    topLeftRightIndices.push(x);
+    bottomIndices.push((height - 1) * width + x);
   }
   for (let y = 1; y < height - 1; y++) {
-    enqueue(y * width);
-    enqueue(y * width + (width - 1));
+    topLeftRightIndices.push(y * width);
+    topLeftRightIndices.push(y * width + (width - 1));
   }
 
-  while (head < tail) {
-    const idx = queue[head++];
-    out[idx * 4 + 3] = 0;
+  let opaqueBorders = 0;
+  for (const idx of topLeftRightIndices) {
+    if (out[idx * 4 + 3] > ALPHA_THRESHOLD) opaqueBorders++;
+  }
+  for (const idx of bottomIndices) {
+    if (out[idx * 4 + 3] > ALPHA_THRESHOLD) opaqueBorders++;
+  }
+  const totalBorders = topLeftRightIndices.length + bottomIndices.length;
 
-    const x = idx % width;
-    const y = (idx - x) / width;
+  // Auto-seed exterior perimeter only if >= 25% of image border is opaque (not an already-cut PNG)
+  if (opaqueBorders >= totalBorders * 0.25) {
+    const corners = [0, width - 1, (height - 1) * width, height * width - 1].filter(
+      (cIdx) => rgba[cIdx * 4 + 3] > ALPHA_THRESHOLD
+    );
 
-    if (x > 0) enqueue(idx - 1);
-    if (x < width - 1) enqueue(idx + 1);
-    if (y > 0) enqueue(idx - width);
-    if (y < height - 1) enqueue(idx + width);
+    // Find consensus corner backdrop pixel (closest to median/pairwise consensus among corners)
+    let consensusIdx = corners[0] ?? -1;
+    if (corners.length >= 2) {
+      let bestPairSum = Infinity;
+      for (const a of corners) {
+        const ap = a * 4;
+        let sumDist = 0;
+        for (const b of corners) {
+          const bp = b * 4;
+          const dr = rgba[ap] - rgba[bp];
+          const dg = rgba[ap + 1] - rgba[bp + 1];
+          const db = rgba[ap + 2] - rgba[bp + 2];
+          sumDist += Math.sqrt(dr * dr + dg * dg + db * db);
+        }
+        if (sumDist < bestPairSum) {
+          bestPairSum = sumDist;
+          consensusIdx = a;
+        }
+      }
+    }
+
+    const consensusDistLimit = Math.max(6, tolerance * 0.8);
+    const consensusDistLimitSq = consensusDistLimit * consensusDistLimit;
+
+    const matchesConsensus = (idx: number, limitSq: number): boolean => {
+      if (consensusIdx < 0) return true;
+      const p = idx * 4;
+      const cp = consensusIdx * 4;
+      const dr = rgba[p] - rgba[cp];
+      const dg = rgba[p + 1] - rgba[cp + 1];
+      const db = rgba[p + 2] - rgba[cp + 2];
+      return dr * dr + dg * dg + db * db <= limitSq;
+    };
+
+    // Always seed consensus corners first
+    for (const cIdx of corners) {
+      if (matchesConsensus(cIdx, maxSeedDistSq)) {
+        floodFromSeed(cIdx);
+      }
+    }
+
+    // Seed top/left/right perimeter pockets split by hair/limbs if they tightly match corner backdrop & have no contour edge
+    for (let i = 0; i < topLeftRightIndices.length; i += 4) {
+      const bIdx = topLeftRightIndices[i];
+      if (!visited[bIdx] && out[bIdx * 4 + 3] > ALPHA_THRESHOLD) {
+        const bx = bIdx % width;
+        const by = (bIdx - bx) / width;
+        const bp = bIdx * 4;
+        if (
+          matchesConsensus(bIdx, consensusDistLimitSq) &&
+          !hasSharpContourNeighbor(bIdx, bx, by, rgba[bp], rgba[bp + 1], rgba[bp + 2])
+        ) {
+          floodFromSeed(bIdx);
+        }
+      }
+    }
+
+    // Never blindly auto-seed middle pixels along the bottom edge (y = height - 1),
+    // because bust-up/half-body characters cropped at the bottom border often have
+    // light clothing or skin touching the bottom edge; bottom corners already cover exterior sides,
+    // and enclosed leg gaps can be tapped via extraSeeds.
+  }
+
+  // Apply explicit user-tapped enclosed background pockets (e.g. gap between arm and torso)
+  for (const seed of extraSeeds) {
+    const sx = Math.max(0, Math.min(width - 1, Math.round(seed.x)));
+    const sy = Math.max(0, Math.min(height - 1, Math.round(seed.y)));
+    floodFromSeed(sy * width + sx);
   }
 
   return out;
@@ -407,9 +538,9 @@ function rebalanceLabelMap(
     drafts.delete(smallest.id);
   }
 
-  // 2. If fewer active layers than targetCount, split largest layer into _A / _B
+  // 2. If fewer active layers than targetCount, split largest layer into sub-parts
   let guard = 0;
-  while (drafts.size < targetCount && guard < 300) {
+  while (drafts.size < targetCount && guard < 500) {
     guard++;
     const candidates = Array.from(drafts.values())
       .filter((d) => d.pixelCount >= 2)
@@ -422,14 +553,16 @@ function rebalanceLabelMap(
     const ok = splitDraftInLabelMap(labelMap, width, largest, newId, diagonalBias);
     if (!ok) break;
 
-    const baseName = largest.name.replace(/_[AB]$/, '');
+    const alreadySubSplit = /_(?:A|B|\d+)$/.test(largest.name);
+    const nameA = alreadySubSplit ? `${largest.name}_1` : `${largest.name}_A`;
+    const nameB = alreadySubSplit ? `${largest.name}_2` : `${largest.name}_B`;
     metaById.set(largest.id, {
-      name: `${baseName}_A`,
+      name: nameA,
       group: largest.group,
       zOrder: largest.zOrder,
     });
     metaById.set(newId, {
-      name: `${baseName}_B`,
+      name: nameB,
       group: largest.group,
       zOrder: largest.zOrder + 0.01,
     });
@@ -442,7 +575,7 @@ function rebalanceLabelMap(
 
     const dA: InternalLayerDraft = {
       id: largest.id,
-      name: `${baseName}_A`,
+      name: nameA,
       group: largest.group,
       zOrder: largest.zOrder,
       pixelCount: 0,
@@ -455,7 +588,7 @@ function rebalanceLabelMap(
     };
     const dB: InternalLayerDraft = {
       id: newId,
-      name: `${baseName}_B`,
+      name: nameB,
       group: largest.group,
       zOrder: largest.zOrder + 0.01,
       pixelCount: 0,
@@ -562,11 +695,15 @@ export function finalizeLayersFromLabelMap(
  */
 export function chooseGridDimensions(targetCount: number, aspectRatio: number): { cols: number; rows: number } {
   const clamped = Math.max(MIN_LAYERS, Math.min(MAX_LAYERS, Math.round(targetCount)));
-  // Exact popular presets from spec when matching
+  // Exact popular presets when matching
+  if (clamped === 48) return { cols: 6, rows: 8 };
   if (clamped === 80) return { cols: 8, rows: 10 };
   if (clamped === 81) return { cols: 9, rows: 9 };
   if (clamped === 84) return { cols: 7, rows: 12 };
-  if (clamped === 48) return { cols: 6, rows: 8 };
+  if (clamped === 120) return { cols: 10, rows: 12 };
+  if (clamped === 128) return { cols: 8, rows: 16 };
+  if (clamped === 144) return { cols: 12, rows: 12 };
+  if (clamped === 160) return { cols: 10, rows: 16 };
 
   const idealCols = Math.max(4, Math.round(Math.sqrt(clamped * Math.max(0.5, Math.min(2, aspectRatio)))));
   const rows = Math.ceil(clamped / idealCols);
@@ -574,7 +711,7 @@ export function chooseGridDimensions(targetCount: number, aspectRatio: number): 
 }
 
 /**
- * Slices sourceData into exact targetCount (41..90) non-overlapping layers with 100% foreground coverage.
+ * Slices sourceData into exact targetCount (41..160) non-overlapping layers with 100% foreground coverage.
  */
 export async function sliceImageIntoLayers(
   sourceData: Uint8ClampedArray,
@@ -662,12 +799,13 @@ export async function sliceImageIntoLayers(
     const totalCells = cols * rows;
 
     // Distribute cells across Groups A..G evenly by row index
+    const padWidth = totalCells >= 100 ? 3 : 2;
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const cellId = r * cols + c + 1;
         const groupIdx = Math.min(GROUP_ORDER.length - 1, Math.floor((r / rows) * GROUP_ORDER.length));
         const group = GROUP_ORDER[groupIdx];
-        const prefix = String(cellId).padStart(2, '0');
+        const prefix = String(cellId).padStart(padWidth, '0');
         const patternTag =
           options.gridPattern === 'voronoi'
             ? 'Voronoi'

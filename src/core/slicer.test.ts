@@ -87,19 +87,20 @@ test('rig80 auto-rebalances half-body sparse sprite to exact target N (80 and 87
   }
 });
 
-test('smartGrid supports grid, diagonal, and voronoi presets from 41 to 90', async () => {
-  const w = 150;
-  const h = 150;
+test('smartGrid and rig80 support 120+ layers up to 160 with 0 overlap and 0 pixel loss', async () => {
+  const w = 180;
+  const h = 240;
   const rgba = createSyntheticCharacter(w, h, false);
 
-  for (const [pattern, target] of [
-    ['grid', 48],
-    ['diagonal', 81],
-    ['voronoi', 84],
-    ['voronoi', 90],
+  for (const [mode, pattern, target] of [
+    ['rig80', 'grid', 120],
+    ['rig80', 'grid', 160],
+    ['smartGrid', 'grid', 120],
+    ['smartGrid', 'diagonal', 144],
+    ['smartGrid', 'voronoi', 160],
   ] as const) {
     const project = await sliceImageIntoLayers(rgba, w, h, {
-      mode: 'smartGrid',
+      mode,
       targetCount: target,
       gridPattern: pattern,
     });
@@ -112,7 +113,9 @@ test('smartGrid supports grid, diagonal, and voronoi presets from 41 to 90', asy
     });
     const report = validateLayers(project, xml);
     assert.equal(report.actualCount, target);
-    assert.equal(report.allPassed, true);
+    assert.equal(report.missingPixels, 0);
+    assert.equal(report.overlapPixels, 0);
+    assert.equal(report.allPassed, true, `Failed ${mode}/${pattern}/${target}`);
   }
 });
 
@@ -160,26 +163,75 @@ test('manual brush, lasso, cutline, merge, split, and rebalance maintain 100% co
   assert.equal(report.allPassed, true);
 });
 
-test('background flood-fill removes solid outer border while keeping inner character', () => {
-  const w = 20;
-  const h = 20;
+test('background flood-fill removes only outer backdrop, preserves anti-aliased contours, inner parts, and bottom-cropped clothing', () => {
+  const w = 28;
+  const h = 28;
   const data = new Uint8ClampedArray(w * h * 4);
+  // White backdrop (250,250,250), anti-aliased outer halo (218,218,224) at box-1,
+  // dark character outline (25,25,35) at x=6..21, y=6..27 (cropped at bottom border!),
+  // and white shirt + pale skin inside (x=7..20, y=7..27)
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const p = (y * w + x) * 4;
-      const isCenter = x >= 6 && x <= 13 && y >= 6 && y <= 13;
-      data[p] = isCenter ? 255 : 240;
-      data[p + 1] = isCenter ? 0 : 240;
-      data[p + 2] = isCenter ? 85 : 245;
+      const inBox = x >= 6 && x <= 21 && y >= 6;
+      const onOutline = inBox && (x === 6 || x === 21 || y === 6);
+      const onAaOuterContour =
+        !inBox && x >= 5 && x <= 22 && y >= 5 && (x === 5 || x === 22 || y === 5);
+
+      if (onOutline) {
+        data[p] = 25;
+        data[p + 1] = 25;
+        data[p + 2] = 35;
+      } else if (onAaOuterContour) {
+        // Soft anti-aliased contour pixel right outside dark lineart
+        data[p] = 218;
+        data[p + 1] = 218;
+        data[p + 2] = 224;
+      } else if (inBox && y >= 8 && y <= 14) {
+        // Pale anime skin inside character
+        data[p] = 253;
+        data[p + 1] = 226;
+        data[p + 2] = 210;
+      } else {
+        // Both outer backdrop AND bottom-cropped white shirt are (250,250,250)
+        data[p] = 250;
+        data[p + 1] = 250;
+        data[p + 2] = 250;
+      }
       data[p + 3] = 255;
     }
   }
-  const cleaned = removeBackgroundFloodFill(data, w, h, 20);
-  // Corner should be transparent
+
+  const cleaned = removeBackgroundFloodFill(data, w, h, 25);
+  // Outer corners must be transparent
   assert.equal(cleaned[3], 0);
-  // Center character pixel should remain opaque
-  const centerP = (10 * w + 10) * 4;
-  assert.equal(cleaned[centerP + 3], 255);
+  assert.equal(cleaned[(w - 1) * 4 + 3], 0);
+  // Anti-aliased contour pixel at (5, 10) right next to dark lineart MUST stay intact
+  assert.equal(cleaned[(10 * w + 5) * 4 + 3], 255);
+  // Dark outline at (6, 10) MUST stay intact
+  assert.equal(cleaned[(10 * w + 6) * 4 + 3], 255);
+  // Inner pale skin at (12, 10) MUST stay opaque
+  assert.equal(cleaned[(10 * w + 12) * 4 + 3], 255);
+  // Bottom-cropped white shirt at (12, 27) MUST NOT be auto-seeded/erased
+  assert.equal(cleaned[(27 * w + 12) * 4 + 3], 255);
+
+  // Already-transparent PNG border must NOT eat white character pixels
+  const transparentPng = new Uint8ClampedArray(w * h * 4);
+  for (let y = 7; y <= 18; y++) {
+    for (let x = 7; x <= 18; x++) {
+      const p = (y * w + x) * 4;
+      transparentPng[p] = 255;
+      transparentPng[p + 1] = 255;
+      transparentPng[p + 2] = 255;
+      transparentPng[p + 3] = 255;
+    }
+  }
+  const cleanedPng = removeBackgroundFloodFill(transparentPng, w, h, 30);
+  assert.equal(cleanedPng[(10 * w + 10) * 4 + 3], 255);
+
+  // Explicit user tap inside an enclosed pocket removes ONLY that pocket
+  const cleanedWithPocket = removeBackgroundFloodFill(data, w, h, 15, [{ x: 12, y: 20 }]);
+  assert.equal(cleanedWithPocket[(20 * w + 12) * 4 + 3], 0);
 });
 
 test('validator blocks export on empty layer, duplicate name, missing pixel, or invalid XML', async () => {
@@ -221,7 +273,7 @@ test('validator blocks export on empty layer, duplicate name, missing pixel, or 
   assert.equal(badXml.valid, false);
 });
 
-test('XML escaping and center-relative offset math are exact', async () => {
+test('XML escaping, Alight Motion shape fillType="media", and center-relative offset math are exact', async () => {
   assert.equal(escapeXml('A&B <"test">\x01'), 'A&amp;B &lt;&quot;test&quot;&gt;');
   assert.equal(sanitizeAsciiName('01 Ahoge Helai Atas!@#'), '01_Ahoge_Helai_Atas___');
 
@@ -242,9 +294,13 @@ test('XML escaping and center-relative offset math are exact', async () => {
     durationMs: 5000,
   });
 
-  // Ensure every layer has a matching media asset & mediaLayer
+  // Ensure every layer has a top-level <media> declaration & <shape s=".rect" fillType="media" fillImage="...">
+  assert.ok(xml.includes('fillType="media"'));
+  assert.ok(xml.includes('s=".rect"'));
+  assert.ok(xml.includes('name="size" type="vec2"'));
   for (const layer of project.layers) {
-    assert.ok(xml.includes(`slices/${layer.name}.png`), `Missing asset ref for ${layer.name}`);
+    assert.ok(xml.includes(`fillImage="slices/${layer.name}.png"`), `Missing fillImage ref for ${layer.name}`);
+    assert.ok(xml.includes(`uri="slices/${layer.name}.png"`), `Missing media uri ref for ${layer.name}`);
   }
   assert.ok(xml.startsWith('<?xml version="1.0" encoding="utf-8"?>'));
 });

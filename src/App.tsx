@@ -64,7 +64,8 @@ export default function App() {
   // Loaded image state
   const [loadedSource, setLoadedSource] = useState<LoadedSource | null>(null);
   const [removeBgEnabled, setRemoveBgEnabled] = useState(false);
-  const [bgTolerance, setBgTolerance] = useState(28);
+  const [bgTolerance, setBgTolerance] = useState(15);
+  const [bgExtraSeeds, setBgExtraSeeds] = useState<Array<{ x: number; y: number }>>([]);
 
   // Slicer settings (locked 41..90, default 80)
   const [mode, setMode] = useState<CutMode>('rig80');
@@ -94,7 +95,7 @@ export default function App() {
   const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
 
-  // Effective RGBA after optional flood-fill background removal
+  // Effective RGBA after optional edge-protected flood-fill background removal
   const processedSource = useMemo(() => {
     if (!loadedSource) return null;
     const rgba = removeBgEnabled
@@ -102,7 +103,8 @@ export default function App() {
           loadedSource.originalRgba,
           loadedSource.width,
           loadedSource.height,
-          bgTolerance
+          bgTolerance,
+          bgExtraSeeds
         )
       : loadedSource.originalRgba;
     const bounds = getForegroundBounds(rgba, loadedSource.width, loadedSource.height);
@@ -112,7 +114,7 @@ export default function App() {
       foregroundPixels: bounds.foregroundCount,
       previewUrl,
     };
-  }, [loadedSource, removeBgEnabled, bgTolerance]);
+  }, [loadedSource, removeBgEnabled, bgTolerance, bgExtraSeeds]);
 
   // Real-time XML generation & 6-gate validation
   const { xmlPreview, validationReport } = useMemo(() => {
@@ -177,6 +179,7 @@ export default function App() {
         wasDownscaled,
         originalRgba: new Uint8ClampedArray(imageData.data),
       });
+      setBgExtraSeeds([]);
       setProject(null);
       setUndoStack([]);
       setExportNotice(null);
@@ -199,6 +202,7 @@ export default function App() {
       originalRgba: new Uint8ClampedArray(imageData.data),
     });
     setRemoveBgEnabled(false);
+    setBgExtraSeeds([]);
     setProject(null);
     setUndoStack([]);
     setExportNotice(null);
@@ -396,6 +400,7 @@ export default function App() {
             foregroundPixels={processedSource?.foregroundPixels ?? 0}
             removeBgEnabled={removeBgEnabled}
             bgTolerance={bgTolerance}
+            bgSeedCount={bgExtraSeeds.length}
             mode={mode}
             gridPattern={gridPattern}
             targetCount={targetCount}
@@ -407,6 +412,8 @@ export default function App() {
             onLoadSample={handleLoadSample}
             onToggleRemoveBg={setRemoveBgEnabled}
             onChangeBgTolerance={setBgTolerance}
+            onAddBgSeed={(pt) => setBgExtraSeeds((prev) => [...prev, pt])}
+            onResetBgSeeds={() => setBgExtraSeeds([])}
             onChangeMode={setMode}
             onChangeGridPattern={setGridPattern}
             onChangeTargetCount={(n) => {

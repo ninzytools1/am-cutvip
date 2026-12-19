@@ -12,6 +12,7 @@ interface TabImportProps {
   foregroundPixels: number;
   removeBgEnabled: boolean;
   bgTolerance: number;
+  bgSeedCount: number;
   mode: CutMode;
   gridPattern: GridPattern;
   targetCount: number;
@@ -23,6 +24,8 @@ interface TabImportProps {
   onLoadSample: () => void;
   onToggleRemoveBg: (enabled: boolean) => void;
   onChangeBgTolerance: (tol: number) => void;
+  onAddBgSeed: (pt: { x: number; y: number }) => void;
+  onResetBgSeeds: () => void;
   onChangeMode: (mode: CutMode) => void;
   onChangeGridPattern: (pattern: GridPattern) => void;
   onChangeTargetCount: (count: number) => void;
@@ -30,11 +33,13 @@ interface TabImportProps {
 }
 
 const GRID_PRESETS = [
-  { label: '6×8', count: 48 },
   { label: '8×10', count: 80 },
-  { label: '9×9', count: 81 },
-  { label: '7×12', count: 84 },
+  { label: '10×12', count: 120 },
+  { label: '12×12', count: 144 },
+  { label: '10×16', count: 160 },
 ];
+
+const QUICK_LAYER_TARGETS = [48, 80, 120, 144, 160];
 
 export const TabImport: React.FC<TabImportProps> = ({
   imageName,
@@ -45,6 +50,7 @@ export const TabImport: React.FC<TabImportProps> = ({
   foregroundPixels,
   removeBgEnabled,
   bgTolerance,
+  bgSeedCount,
   mode,
   gridPattern,
   targetCount,
@@ -56,12 +62,28 @@ export const TabImport: React.FC<TabImportProps> = ({
   onLoadSample,
   onToggleRemoveBg,
   onChangeBgTolerance,
+  onAddBgSeed,
+  onResetBgSeeds,
   onChangeMode,
   onChangeGridPattern,
   onChangeTargetCount,
   onRunSlice,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const previewImgRef = useRef<HTMLImageElement>(null);
+
+  const handlePreviewClick = (e: React.MouseEvent<HTMLImageElement>) => {
+    if (!removeBgEnabled || isProcessing || !previewImgRef.current || imageWidth <= 0 || imageHeight <= 0) {
+      return;
+    }
+    const rect = previewImgRef.current.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const rx = (e.clientX - rect.left) / rect.width;
+    const ry = (e.clientY - rect.top) / rect.height;
+    const x = Math.max(0, Math.min(imageWidth - 1, Math.round(rx * imageWidth)));
+    const y = Math.max(0, Math.min(imageHeight - 1, Math.round(ry * imageHeight)));
+    onAddBgSeed({ x, y });
+  };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -99,11 +121,16 @@ export const TabImport: React.FC<TabImportProps> = ({
 
         {previewDataUrl ? (
           <div className="flex flex-col gap-3">
-            <div className="checkerboard-bg rounded-xl border border-[#252538] overflow-hidden flex items-center justify-center h-64 sm:h-72 relative">
+            <div className="checkerboard-bg rounded-xl border border-[#252538] overflow-hidden flex items-center justify-center h-64 sm:h-72 relative p-2">
               <img
+                ref={previewImgRef}
                 src={previewDataUrl}
                 alt={imageName ?? 'Preview karakter'}
-                className="max-h-full max-w-full object-contain p-2"
+                onClick={handlePreviewClick}
+                title={removeBgEnabled ? 'Ketuk area background tertutup untuk menghapusnya' : undefined}
+                className={`max-h-full max-w-full object-contain ${
+                  removeBgEnabled ? 'cursor-crosshair' : ''
+                }`}
                 referrerPolicy="no-referrer"
               />
             </div>
@@ -194,10 +221,10 @@ export const TabImport: React.FC<TabImportProps> = ({
           </div>
 
           {removeBgEnabled && (
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-2.5">
               <div className="flex items-center justify-between text-xs">
                 <label htmlFor="bg-tolerance-slider" className="text-slate-300">
-                  Toleransi Warna
+                  Toleransi Warna (Aman Garis Karakter)
                 </label>
                 <span className="font-mono-tabular text-[#00f2ff]">{bgTolerance}</span>
               </div>
@@ -205,13 +232,25 @@ export const TabImport: React.FC<TabImportProps> = ({
                 id="bg-tolerance-slider"
                 type="range"
                 min={5}
-                max={80}
+                max={60}
                 step={1}
                 value={bgTolerance}
                 onChange={(e) => onChangeBgTolerance(Number(e.target.value))}
                 disabled={!previewDataUrl || isProcessing}
                 className="am-slider w-full"
               />
+              <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                <span>Ketuk area background di preview bila ada celah tertutup</span>
+                {bgSeedCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={onResetBgSeeds}
+                    className="text-[#ff0055] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Reset Titik ({bgSeedCount})
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -241,9 +280,9 @@ export const TabImport: React.FC<TabImportProps> = ({
               className={`w-5 h-5 shrink-0 mt-0.5 ${mode === 'rig80' ? 'text-[#00f2ff]' : 'text-slate-400'}`}
             />
             <div>
-              <div className="text-sm font-semibold">Mode 1: Rig Karakter 80 Layer</div>
+              <div className="text-sm font-semibold">Mode 1: Rig Karakter 80+ Layer</div>
               <p className="text-xs text-slate-400 mt-1">
-                Pemetaan anatomi Grup A–G dengan Z-order & Auto-Rebalance ke target N.
+                Pemetaan anatomi Grup A–G dengan Z-order &amp; Auto-Rebalance hingga {MAX_LAYERS} layer.
               </p>
             </div>
           </button>
@@ -320,7 +359,7 @@ export const TabImport: React.FC<TabImportProps> = ({
           </div>
         )}
 
-        {/* Target layer slider 41 - 90 (default 80) */}
+        {/* Target layer slider 41 - 160 (default 80, supports 120+) */}
         <div className="p-4 rounded-xl bg-[#0e0e16] border border-[#222232] flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -331,7 +370,9 @@ export const TabImport: React.FC<TabImportProps> = ({
             </div>
             <div className="flex items-baseline gap-2 font-mono-tabular">
               <span className="text-2xl font-bold text-[#00f2ff]">{targetCount}</span>
-              <span className="text-xs text-slate-400">layer (41–90)</span>
+              <span className="text-xs text-slate-400">
+                layer ({MIN_LAYERS}–{MAX_LAYERS})
+              </span>
             </div>
           </div>
 
@@ -348,7 +389,7 @@ export const TabImport: React.FC<TabImportProps> = ({
           />
 
           <div className="flex items-center justify-between text-xs text-slate-400 font-mono-tabular">
-            <span>Min: 41</span>
+            <span>Min: {MIN_LAYERS}</span>
             <button
               type="button"
               onClick={() => onChangeTargetCount(80)}
@@ -356,7 +397,25 @@ export const TabImport: React.FC<TabImportProps> = ({
             >
               Default: 80
             </button>
-            <span>Maks: 90</span>
+            <span>Maks: {MAX_LAYERS}</span>
+          </div>
+
+          <div className="grid grid-cols-5 gap-1.5 pt-1">
+            {QUICK_LAYER_TARGETS.map((presetCount) => (
+              <button
+                key={presetCount}
+                type="button"
+                disabled={isProcessing}
+                onClick={() => onChangeTargetCount(presetCount)}
+                className={`min-h-[38px] px-2 py-1.5 rounded-lg text-xs font-mono-tabular transition-colors cursor-pointer ${
+                  targetCount === presetCount
+                    ? 'bg-[#00f2ff] text-[#0a0a0f] font-semibold'
+                    : 'bg-[#171722] border border-[#252536] text-slate-300 hover:border-[#3b3b54]'
+                }`}
+              >
+                {presetCount}
+              </button>
+            ))}
           </div>
         </div>
 

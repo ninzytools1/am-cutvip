@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronRight,
 } from 'lucide-react';
+import { MAX_LAYERS, MIN_LAYERS } from '../core/slicer';
 import type { ExportOptions, ExportProgress, SliceProject, ValidationReport } from '../core/types';
 
 interface TabExportValidationProps {
@@ -104,7 +105,7 @@ export const TabExportValidation: React.FC<TabExportValidationProps> = ({
 
   const auditRows = [
     {
-      label: 'Total Layer Target (41–90)',
+      label: `Total Layer Target (${MIN_LAYERS}–${MAX_LAYERS})`,
       value: `${validation.actualCount}/${validation.targetCount}`,
       ok: validation.targetCountOk,
     },
@@ -311,15 +312,22 @@ export const TabExportValidation: React.FC<TabExportValidationProps> = ({
           </label>
         </div>
 
-        {/* Included Bundle Contents */}
-        <div className="p-3.5 rounded-xl bg-[#0e0e16] border border-[#222232] text-xs text-slate-300 flex flex-col gap-1.5">
+        {/* Included Bundle Contents & AM Relink Info */}
+        <div className="p-3.5 rounded-xl bg-[#0e0e16] border border-[#222232] text-xs text-slate-300 flex flex-col gap-2">
           <div className="font-semibold text-slate-100 flex items-center gap-2">
             <Layers className="w-4 h-4 text-[#00f2ff]" />
-            <span>Isi Paket ZIP:</span>
+            <span>Isi Paket ZIP & Cara Munculkan Gambar di AM:</span>
           </div>
           <p className="font-mono-tabular text-slate-400">
             preset_am_cut.xml · slices/{project.layers.length} PNG · manifest_validasi.json ·
             rekonstruksi_preview.png · README_IMPORT_AM.txt
+          </p>
+          <p className="text-slate-400 leading-relaxed">
+            Di Android, file XML Alight Motion hanya membawa posisi &amp; ukuran kotak{' '}
+            <code className="text-slate-200">&lt;shape fillType=&quot;media&quot;&gt;</code>. Ekstrak folder{' '}
+            <code className="text-[#00f2ff]">slices/</code> ke Galeri/Pictures HP Anda, impor XML di AM, lalu ketuk
+            layer → <strong className="text-slate-200">Color &amp; Fill → Media</strong> untuk memilih PNG sesuai nama
+            layer.
           </p>
         </div>
 
