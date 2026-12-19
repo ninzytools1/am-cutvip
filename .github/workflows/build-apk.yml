@@ -47,7 +47,7 @@ jobs:
           if [ ! -d "android" ]; then
             npx cap add android
           fi
-          mkdir -p android/app/src/main/res/xml android/app/src/main/res/values
+          mkdir -p android/app/src/main/res/xml android/app/src/main/res/values android/app/src/main/res/mipmap-anydpi-v26
           cat <<'EOF' > android/app/src/main/res/xml/file_paths.xml
           <?xml version="1.0" encoding="utf-8"?>
           <paths xmlns:android="http://schemas.android.com/apk/res/android">
@@ -64,17 +64,29 @@ jobs:
               <color name="ic_launcher_background">#090A0D</color>
           </resources>
           EOF
+          cat <<'EOF' > android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background"/>
+              <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+          </adaptive-icon>
+          EOF
+          cp android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+
+          if ! python3 -c "import PIL" 2>/dev/null; then
+            python3 -m pip install --break-system-packages -q pillow 2>/dev/null || python3 -m pip install --user -q pillow 2>/dev/null || true
+          fi
+          if ! python3 -c "import PIL" 2>/dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil
+          fi
+
           python3 - <<'PY'
-          import os, subprocess, sys
+          import os, sys
+          from PIL import Image
           src_path = "public/assets/aistudio/file_00000000fd488211b7840461f118c831_ea15bcf5.png"
           if not os.path.exists(src_path):
               print("Logo file missing:", src_path)
               sys.exit(0)
-          try:
-              from PIL import Image
-          except ImportError:
-              subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "pillow"])
-              from PIL import Image
           img = Image.open(src_path).convert("RGBA")
           res_dir = "android/app/src/main/res"
           densities = {
@@ -84,18 +96,32 @@ jobs:
               "mipmap-xxhdpi": (144, 324),
               "mipmap-xxxhdpi": (192, 432),
           }
+          resample = Image.Resampling.LANCZOS if hasattr(Image, "Resampling") else Image.LANCZOS
           for folder, (icon_px, fg_px) in densities.items():
               out_dir = os.path.join(res_dir, folder)
               os.makedirs(out_dir, exist_ok=True)
-              sq = img.resize((icon_px, icon_px), Image.Resampling.LANCZOS)
+              sq = img.resize((icon_px, icon_px), resample)
               sq.save(os.path.join(out_dir, "ic_launcher.png"))
               sq.save(os.path.join(out_dir, "ic_launcher_round.png"))
               fg_canvas = Image.new("RGBA", (fg_px, fg_px), (9, 10, 13, 255))
               inner = int(fg_px * 0.72)
-              emblem = img.resize((inner, inner), Image.Resampling.LANCZOS)
+              emblem = img.resize((inner, inner), resample)
               offset = (fg_px - inner) // 2
               fg_canvas.paste(emblem, (offset, offset), emblem)
               fg_canvas.save(os.path.join(out_dir, "ic_launcher_foreground.png"))
+
+          # Replace any default Capacitor splash.png with centered AMCUT emblem on #090A0D
+          for root, _, files in os.walk(res_dir):
+              for f in files:
+                  if f == "splash.png":
+                      sp_path = os.path.join(root, f)
+                      with Image.open(sp_path) as existing:
+                          sw, sh = existing.size
+                      canvas = Image.new("RGBA", (sw, sh), (9, 10, 13, 255))
+                      badge_sz = max(96, min(sw, sh) // 3)
+                      emblem = img.resize((badge_sz, badge_sz), resample)
+                      canvas.paste(emblem, ((sw - badge_sz) // 2, (sh - badge_sz) // 2), emblem)
+                      canvas.save(sp_path)
           PY
           npx cap sync android
 
