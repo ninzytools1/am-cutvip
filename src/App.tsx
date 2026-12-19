@@ -313,12 +313,8 @@ export default function App() {
         exportOptions,
         (prog) => setExportProgress(prog)
       );
-      const target = await saveBlobCrossPlatform(blob, filename);
-      setExportNotice(
-        target === 'capacitor'
-          ? `Tersimpan di penyimpanan Android: Download/${filename}`
-          : `Berhasil mengunduh ${filename} (${(blob.size / 1024).toFixed(0)} KB).`
-      );
+      const res = await saveBlobCrossPlatform(blob, filename);
+      setExportNotice(res.message);
     } catch (err) {
       setExportNotice(err instanceof Error ? err.message : 'Gagal mengekspor ZIP.');
     } finally {
@@ -328,14 +324,15 @@ export default function App() {
 
   const handleExportXmlOnly = useCallback(async () => {
     if (!project || !validationReport || !validationReport.allPassed || !xmlPreview) return;
-    const blob = new Blob([xmlPreview], { type: 'application/xml;charset=utf-8' });
-    const filename = 'preset_am_cut.xml';
-    const target = await saveBlobCrossPlatform(blob, filename);
-    setExportNotice(
-      target === 'capacitor'
-        ? `XML tersimpan di Download/${filename}`
-        : `Berhasil mengunduh ${filename}.`
-    );
+    setExportNotice(null);
+    try {
+      const blob = new Blob([xmlPreview], { type: 'application/xml;charset=utf-8' });
+      const filename = 'preset_am_cut.xml';
+      const res = await saveBlobCrossPlatform(blob, filename);
+      setExportNotice(res.message);
+    } catch (err) {
+      setExportNotice(err instanceof Error ? err.message : 'Gagal mengekspor XML.');
+    }
   }, [project, validationReport, xmlPreview]);
 
   const navItems: Array<{ id: TabId; label: string; icon: typeof Upload }> = [

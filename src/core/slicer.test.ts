@@ -13,6 +13,7 @@ import {
 } from './slicer';
 import { validateLayers, validateXML } from './validator';
 import { escapeXml, generateAlightMotionXML } from './xmlExporter';
+import { saveBlobCrossPlatform } from './zipStreamingExporter';
 
 /**
  * Creates a synthetic RGBA character sprite with distinct colored regions and transparent margin.
@@ -303,4 +304,40 @@ test('XML escaping, Alight Motion shape fillType="media", and center-relative of
     assert.ok(xml.includes(`uri="slices/${layer.name}.png"`), `Missing media uri ref for ${layer.name}`);
   }
   assert.ok(xml.startsWith('<?xml version="1.0" encoding="utf-8"?>'));
+});
+
+test('Capacitor Android saveBlobCrossPlatform uses recursive:true, falls back from restricted Documents to Cache+Share and DATA', async () => {
+  const calls: Array<{ dir?: string; path: string; recursive?: boolean }> = [];
+  let sharedUrl: string | undefined;
+
+  (globalThis as unknown as { Capacitor?: unknown }).Capacitor = {
+    isNativePlatform: () => true,
+    Plugins: {
+      Filesystem: {
+        writeFile: async (opts: { path: string; data: string; directory?: string; recursive?: boolean }) => {
+          calls.push({ dir: opts.directory, path: opts.path, recursive: opts.recursive });
+          if (opts.directory === 'DOCUMENTS') {
+            throw new Error('EACCES: Scoped Storage blocks public Documents');
+          }
+          return { uri: `file:///cache/${opts.path}` };
+        },
+      },
+      Share: {
+        share: async (opts: { url?: string }) => {
+          sharedUrl = opts.url;
+        },
+      },
+    },
+  };
+
+  try {
+    const res = await saveBlobCrossPlatform(new Blob(['<scene/>'], { type: 'application/xml' }), 'preset_am_cut.xml');
+    assert.equal(res.target, 'capacitor');
+    assert.equal(calls.every((c) => c.recursive === true), true);
+    assert.equal(calls[0].dir, 'DOCUMENTS');
+    assert.equal(calls[1].dir, 'CACHE');
+    assert.equal(sharedUrl, 'file:///cache/exports/preset_am_cut.xml');
+  } finally {
+    delete (globalThis as unknown as { Capacitor?: unknown }).Capacitor;
+  }
 });

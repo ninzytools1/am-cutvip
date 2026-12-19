@@ -2,30 +2,119 @@ import JSZip from 'jszip';
 import type { ExportOptions, ExportProgress, SliceProject, ValidationReport } from './types';
 import { generateAlightMotionXML, generateManifestJson, generateReadmeTxt } from './xmlExporter';
 
+export interface SaveResult {
+  target: 'capacitor' | 'browser';
+  message: string;
+}
+
 /**
- * Helper to save a Blob cleanly in both Capacitor Android WebView (Filesystem API)
+ * Helper to save a Blob cleanly in both Capacitor Android WebView (Filesystem + Share API)
  * and standard mobile/desktop browsers (Object URL anchor download fallback).
  */
-export async function saveBlobCrossPlatform(blob: Blob, filename: string): Promise<'capacitor' | 'browser'> {
-  const cap = (window as unknown as {
+export async function saveBlobCrossPlatform(blob: Blob, filename: string): Promise<SaveResult> {
+  const cap = (globalThis as unknown as {
     Capacitor?: {
       isNativePlatform?: () => boolean;
       Plugins?: {
         Filesystem?: {
-          writeFile: (opts: { path: string; data: string; directory?: string }) => Promise<unknown>;
+          writeFile: (opts: {
+            path: string;
+            data: string;
+            directory?: string;
+            recursive?: boolean;
+          }) => Promise<{ uri?: string }>;
+        };
+        Share?: {
+          share: (opts: {
+            title?: string;
+            text?: string;
+            url?: string;
+            dialogTitle?: string;
+          }) => Promise<unknown>;
         };
       };
     };
   }).Capacitor;
 
   if (cap?.isNativePlatform?.() && cap.Plugins?.Filesystem) {
+    const fsPlugin = cap.Plugins.Filesystem;
+    const sharePlugin = cap.Plugins.Share;
     const base64 = await blobToBase64(blob);
-    await cap.Plugins.Filesystem.writeFile({
-      path: `Download/${filename}`,
+
+    let savedDocs = false;
+    let cacheUri: string | undefined;
+
+    // 1. Try saving persistent copy to Documents/AM_Cut/ (requires recursive: true)
+    try {
+      await fsPlugin.writeFile({
+        path: `AM_Cut/${filename}`,
+        data: base64,
+        directory: 'DOCUMENTS',
+        recursive: true,
+      });
+      savedDocs = true;
+    } catch {
+      // Some Android 11-15 ROMs restrict public Documents for non-media files; continue to Cache+Share
+    }
+
+    // 2. Write to app Cache directory (zero Scoped Storage permissions needed on Android 10-15)
+    try {
+      const cacheRes = await fsPlugin.writeFile({
+        path: `exports/${filename}`,
+        data: base64,
+        directory: 'CACHE',
+        recursive: true,
+      });
+      cacheUri = cacheRes?.uri;
+    } catch {
+      // Ignore cache failure if Documents already succeeded
+    }
+
+    // 3. Open native Android Share / Save sheet so user can save to Download or open in ZArchiver/AM
+    let shareSucceeded = false;
+    if (cacheUri && sharePlugin?.share) {
+      try {
+        await sharePlugin.share({
+          title: filename,
+          text: `Ekspor ${filename} dari AM Cut`,
+          url: cacheUri,
+          dialogTitle: 'Simpan atau Bagikan File AM Cut',
+        });
+        shareSucceeded = true;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message.toLowerCase() : '';
+        if (msg.includes('cancel') || msg.includes('abort')) {
+          shareSucceeded = savedDocs;
+        }
+      }
+      if (shareSucceeded || savedDocs) {
+        return {
+          target: 'capacitor',
+          message: savedDocs
+            ? `Tersimpan di Documents/AM_Cut/${filename} & siap disimpan lewat menu Bagikan.`
+            : `File ${filename} siap disimpan ke Download/Folder melalui menu Bagikan Android.`,
+        };
+      }
+    }
+
+    if (savedDocs) {
+      return {
+        target: 'capacitor',
+        message: `Tersimpan di penyimpanan Android: Documents/AM_Cut/${filename}`,
+      };
+    }
+
+    // 4. Final fallback to app-internal DATA directory (always permission-free)
+    await fsPlugin.writeFile({
+      path: `exports/${filename}`,
       data: base64,
-      directory: 'DOCUMENTS',
+      directory: 'DATA',
+      recursive: true,
     });
-    return 'capacitor';
+    return {
+      target: 'capacitor',
+      message: `Tersimpan di folder aplikasi Android: exports/${filename}`,
+    };
   }
 
   const url = URL.createObjectURL(blob);
@@ -39,10 +128,21 @@ export async function saveBlobCrossPlatform(blob: Blob, filename: string): Promi
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   }, 1500);
-  return 'browser';
+  return {
+    target: 'browser',
+    message: `Berhasil mengunduh ${filename} (${Math.max(1, Math.round(blob.size / 1024))} KB).`,
+  };
 }
 
-function blobToBase64(blob: Blob): Promise<string> {
+async function blobToBase64(blob: Blob): Promise<string> {
+  if (typeof FileReader === 'undefined') {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) {
+      bin += String.fromCharCode(bytes[i]);
+    }
+    return btoa(bin);
+  }
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onloadend = () => {
