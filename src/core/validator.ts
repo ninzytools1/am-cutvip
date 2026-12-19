@@ -11,18 +11,25 @@ export interface XmlValidationResult {
  * Uses native DOMParser in browser environments, and a strict structural XML parser fallback in Node tests.
  */
 export function validateXML(xmlString: string): XmlValidationResult {
-  if (!xmlString || !xmlString.trim().startsWith('<?xml version="1.0" encoding="utf-8"?>')) {
-    return { valid: false, errorMessage: 'Header XML wajib <?xml version="1.0" encoding="utf-8"?>' };
+  const normalized = (xmlString || '').replace(/^\uFEFF/, '').trim();
+  const xmlHeaderRe = /^<\?xml\s+version\s*=\s*["']1\.0["'](?:\s+encoding\s*=\s*["']utf-8["'])?(?:\s+standalone\s*=\s*["'](?:yes|no)["'])?\s*\?>/i;
+  if (!normalized || !xmlHeaderRe.test(normalized)) {
+    return {
+      valid: false,
+      errorMessage: 'Header XML wajib diawali <?xml version="1.0" encoding="utf-8"?>',
+    };
   }
 
   // Reject illegal XML 1.0 control characters
-  if (/[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(xmlString)) {
+  if (/[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(normalized)) {
     return { valid: false, errorMessage: 'Terdapat karakter kontrol ilegal di dalam XML' };
   }
 
+  const LAYER_TAGS = new Set(['nullobj', 'shape', 'text', 'image', 'media', 'embedScene', 'audio', 'camera']);
+
   if (typeof DOMParser !== 'undefined') {
     const parser = new DOMParser();
-    const doc = parser.parseFromString(xmlString, 'application/xml');
+    const doc = parser.parseFromString(normalized, 'application/xml');
     const parseError = doc.querySelector('parsererror');
     if (parseError) {
       return {
@@ -31,25 +38,31 @@ export function validateXML(xmlString: string): XmlValidationResult {
       };
     }
 
-    // Verify all id attributes are unique positive integers
-    const idElements = doc.querySelectorAll('[id]');
-    const seenIds = new Set<string>();
-    for (const el of Array.from(idElements)) {
-      const id = el.getAttribute('id') ?? '';
-      if (!/^\d+$/.test(id) || seenIds.has(id)) {
-        return { valid: false, errorMessage: `Duplikat atau ID elemen tidak valid: ${id}` };
+    // Verify layer IDs are unique per <scene> (real AM XMLs use string IDs on <effect> tags and may scope precomps)
+    const scenes = Array.from(doc.querySelectorAll('scene'));
+    for (const scene of scenes) {
+      const seenSceneLayerIds = new Set<string>();
+      for (const child of Array.from(scene.children)) {
+        if (!LAYER_TAGS.has(child.tagName)) continue;
+        const id = child.getAttribute('id');
+        if (id === null) continue;
+        if (!/^\d+$/.test(id) || seenSceneLayerIds.has(id)) {
+          return { valid: false, errorMessage: `Duplikat atau ID layer tidak valid: ${id}` };
+        }
+        seenSceneLayerIds.add(id);
       }
-      seenIds.add(id);
     }
 
     return { valid: true, errorMessage: null };
   }
 
   // Lightweight deterministic structural check for Node.js unit test runtime
-  const body = xmlString.replace(/^<\?xml[^?]*\?>\s*/, '');
+  const body = normalized
+    .replace(/^<\?xml[^?]*\?>\s*/i, '')
+    .replace(/<!--[\s\S]*?-->/g, '');
   const tagStack: string[] = [];
-  const tagRegex = /<\/?([A-Za-z_][\w:.-]*)([^>]*?)(\/?)>/g;
-  const seenIds = new Set<string>();
+  const sceneIdStack: Set<string>[] = [];
+  const tagRegex = /<\/?([A-Za-z_][\w:.-]*)((?:[^<>"']|"[^"]*"|'[^']*')*?)(\/?)>/g;
   let match: RegExpExecArray | null;
 
   while ((match = tagRegex.exec(body)) !== null) {
@@ -64,16 +77,27 @@ export function validateXML(xmlString: string): XmlValidationResult {
       if (popped !== tagName) {
         return { valid: false, errorMessage: `Tag penutup tidak cocok: </${tagName}>` };
       }
+      if (tagName === 'scene' && sceneIdStack.length > 0) {
+        sceneIdStack.pop();
+      }
     } else {
-      const idMatch = /\bid="(\d+)"/.exec(attrs);
-      if (idMatch) {
-        if (seenIds.has(idMatch[1])) {
-          return { valid: false, errorMessage: `Duplikat ID XML: ${idMatch[1]}` };
+      const parentTag = tagStack[tagStack.length - 1];
+      if (parentTag === 'scene' && LAYER_TAGS.has(tagName) && sceneIdStack.length > 0) {
+        const idMatch = /\bid\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(attrs);
+        if (idMatch) {
+          const idVal = idMatch[1] ?? idMatch[2] ?? '';
+          const currentSceneIds = sceneIdStack[sceneIdStack.length - 1];
+          if (!/^\d+$/.test(idVal) || currentSceneIds.has(idVal)) {
+            return { valid: false, errorMessage: `Duplikat atau ID layer XML: ${idVal}` };
+          }
+          currentSceneIds.add(idVal);
         }
-        seenIds.add(idMatch[1]);
       }
       if (!selfClosing) {
         tagStack.push(tagName);
+        if (tagName === 'scene') {
+          sceneIdStack.push(new Set<string>());
+        }
       }
     }
   }

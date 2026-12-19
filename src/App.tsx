@@ -1,10 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Upload, Paintbrush, Layers, Images, Download } from 'lucide-react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { Upload, Paintbrush, Layers, Images, Download, Wand2 } from 'lucide-react';
 import { TabImport } from './components/TabImport';
 import { TabCanvasEditor } from './components/TabCanvasEditor';
 import { TabLayerInspector } from './components/TabLayerInspector';
 import { TabPotonganPreview } from './components/TabPotonganPreview';
 import { TabExportValidation } from './components/TabExportValidation';
+import { TabStudioTools } from './components/TabStudioTools';
+import {
+  cleanMangaSpeechBubblesAuto,
+  generateSampleMangaPanel,
+  type MangaBubbleRegion,
+} from './core/mangaCleaner';
 import { generateSampleAnimeCharacter } from './core/sampleGenerator';
 import {
   DEFAULT_LAYERS,
@@ -37,7 +43,7 @@ import type {
   SliceProject,
 } from './core/types';
 
-type TabId = 'import' | 'canvas' | 'layers' | 'potongan' | 'export';
+type TabId = 'import' | 'canvas' | 'layers' | 'potongan' | 'export' | 'studio';
 
 const MAX_IMAGE_SIDE = 2048;
 const MAX_UNDO_STEPS = 6;
@@ -69,6 +75,16 @@ export default function App() {
 
   // Loaded image state
   const [loadedSource, setLoadedSource] = useState<LoadedSource | null>(null);
+  const [mangaCleanEnabled, setMangaCleanEnabled] = useState(false);
+  const [mangaBrightThresh, setMangaBrightThresh] = useState(228);
+  const [mangaFeatherRadius, setMangaFeatherRadius] = useState(2);
+  const [ignoredBubbleIds, setIgnoredBubbleIds] = useState<number[]>([]);
+  const [showBubbleBoxes, setShowBubbleBoxes] = useState(true);
+  const [compareOriginalManga, setCompareOriginalManga] = useState(false);
+
+  const deferredMangaBright = useDeferredValue(mangaBrightThresh);
+  const deferredMangaFeather = useDeferredValue(mangaFeatherRadius);
+
   const [removeBgEnabled, setRemoveBgEnabled] = useState(false);
   const [bgTolerance, setBgTolerance] = useState(15);
   const [bgExtraSeeds, setBgExtraSeeds] = useState<Array<{ x: number; y: number }>>([]);
@@ -106,26 +122,59 @@ export default function App() {
   const [orphanNotice, setOrphanNotice] = useState<string | null>(null);
   const [singlePngNotice, setSinglePngNotice] = useState<string | null>(null);
 
-  // Effective RGBA after optional edge-protected flood-fill background removal
+  // Effective RGBA after optional manga speech-bubble cleaning -> edge-protected flood-fill background removal
   const processedSource = useMemo(() => {
     if (!loadedSource) return null;
+
+    const mangaResult = mangaCleanEnabled
+      ? cleanMangaSpeechBubblesAuto(
+          loadedSource.originalRgba,
+          loadedSource.width,
+          loadedSource.height,
+          {
+            bubbleBrightThreshold: deferredMangaBright,
+            featherRadius: deferredMangaFeather,
+            ignoredBubbleIds,
+          }
+        )
+      : null;
+
+    const afterMangaRgba = mangaResult ? mangaResult.cleanedRgba : loadedSource.originalRgba;
+
     const rgba = removeBgEnabled
       ? removeBackgroundFloodFill(
-          loadedSource.originalRgba,
+          afterMangaRgba,
           loadedSource.width,
           loadedSource.height,
           bgTolerance,
           bgExtraSeeds
         )
-      : loadedSource.originalRgba;
+      : afterMangaRgba;
+
+    const previewRgba =
+      mangaCleanEnabled && compareOriginalManga ? loadedSource.originalRgba : rgba;
+
     const bounds = getForegroundBounds(rgba, loadedSource.width, loadedSource.height);
-    const previewUrl = rgbaToDataUrl(rgba, loadedSource.width, loadedSource.height);
+    const previewUrl = rgbaToDataUrl(previewRgba, loadedSource.width, loadedSource.height);
     return {
       rgba,
       foregroundPixels: bounds.foregroundCount,
       previewUrl,
+      mangaBubbles: (mangaResult?.bubbles ?? []) as MangaBubbleRegion[],
+      mangaBubblesCleaned: mangaResult?.bubblesDetected ?? 0,
+      mangaTextPixelsRemoved: mangaResult?.textPixelsRemoved ?? 0,
     };
-  }, [loadedSource, removeBgEnabled, bgTolerance, bgExtraSeeds]);
+  }, [
+    loadedSource,
+    mangaCleanEnabled,
+    deferredMangaBright,
+    deferredMangaFeather,
+    ignoredBubbleIds,
+    compareOriginalManga,
+    removeBgEnabled,
+    bgTolerance,
+    bgExtraSeeds,
+  ]);
 
   // Real-time XML generation & 6-gate validation
   const { xmlPreview, validationReport } = useMemo(() => {
@@ -190,6 +239,8 @@ export default function App() {
         wasDownscaled,
         originalRgba: new Uint8ClampedArray(imageData.data),
       });
+      setIgnoredBubbleIds([]);
+      setCompareOriginalManga(false);
       setBgExtraSeeds([]);
       setProject(null);
       setUndoStack([]);
@@ -212,6 +263,34 @@ export default function App() {
       wasDownscaled: false,
       originalRgba: new Uint8ClampedArray(imageData.data),
     });
+    setMangaCleanEnabled(false);
+    setIgnoredBubbleIds([]);
+    setCompareOriginalManga(false);
+    setRemoveBgEnabled(false);
+    setBgExtraSeeds([]);
+    setProject(null);
+    setUndoStack([]);
+    setExportNotice(null);
+  }, []);
+
+  const handleLoadMangaSample = useCallback(() => {
+    setErrorMsg(null);
+    const w = 640;
+    const h = 900;
+    const mangaRgba = generateSampleMangaPanel(w, h);
+    setLoadedSource({
+      name: 'Sample_Manga_Panel.png',
+      width: w,
+      height: h,
+      wasDownscaled: false,
+      originalRgba: new Uint8ClampedArray(mangaRgba),
+    });
+    setMangaCleanEnabled(true);
+    setMangaBrightThresh(228);
+    setMangaFeatherRadius(2);
+    setIgnoredBubbleIds([]);
+    setShowBubbleBoxes(true);
+    setCompareOriginalManga(false);
     setRemoveBgEnabled(false);
     setBgExtraSeeds([]);
     setProject(null);
@@ -379,6 +458,7 @@ export default function App() {
     { id: 'layers', label: 'Layer', icon: Layers },
     { id: 'potongan', label: 'Potongan', icon: Images },
     { id: 'export', label: 'Export', icon: Download },
+    { id: 'studio', label: 'Studio', icon: Wand2 },
   ];
 
   return (
@@ -397,8 +477,8 @@ export default function App() {
             </span>
           </div>
 
-          {/* Desktop 5-tab navigation */}
-          <nav className="hidden md:flex items-center gap-7" aria-label="Navigasi utama">
+          {/* Desktop 6-tab navigation */}
+          <nav className="hidden md:flex items-center gap-6" aria-label="Navigasi utama">
             {navItems.map((item) => {
               const active = activeTab === item.id;
               return (
@@ -441,6 +521,15 @@ export default function App() {
             wasDownscaled={loadedSource?.wasDownscaled ?? false}
             previewDataUrl={processedSource?.previewUrl ?? null}
             foregroundPixels={processedSource?.foregroundPixels ?? 0}
+            mangaCleanEnabled={mangaCleanEnabled}
+            mangaBrightThresh={mangaBrightThresh}
+            mangaFeatherRadius={mangaFeatherRadius}
+            mangaBubbles={processedSource?.mangaBubbles ?? []}
+            mangaBubblesCleaned={processedSource?.mangaBubblesCleaned ?? 0}
+            mangaTextPixelsRemoved={processedSource?.mangaTextPixelsRemoved ?? 0}
+            ignoredBubbleIds={ignoredBubbleIds}
+            showBubbleBoxes={showBubbleBoxes}
+            compareOriginalManga={compareOriginalManga}
             removeBgEnabled={removeBgEnabled}
             bgTolerance={bgTolerance}
             bgSeedCount={bgExtraSeeds.length}
@@ -453,6 +542,21 @@ export default function App() {
             errorMsg={errorMsg}
             onFileSelected={handleFileSelected}
             onLoadSample={handleLoadSample}
+            onLoadMangaSample={handleLoadMangaSample}
+            onToggleMangaClean={(enabled) => {
+              setMangaCleanEnabled(enabled);
+              if (!enabled) setCompareOriginalManga(false);
+            }}
+            onChangeMangaBrightThresh={setMangaBrightThresh}
+            onChangeMangaFeatherRadius={setMangaFeatherRadius}
+            onToggleBubbleIgnore={(bubbleId) => {
+              setIgnoredBubbleIds((prev) =>
+                prev.includes(bubbleId) ? prev.filter((id) => id !== bubbleId) : [...prev, bubbleId]
+              );
+            }}
+            onResetIgnoredBubbles={() => setIgnoredBubbleIds([])}
+            onToggleShowBubbleBoxes={() => setShowBubbleBoxes((prev) => !prev)}
+            onToggleCompareOriginalManga={() => setCompareOriginalManga((prev) => !prev)}
             onToggleRemoveBg={setRemoveBgEnabled}
             onChangeBgTolerance={setBgTolerance}
             onAddBgSeed={(pt) => setBgExtraSeeds((prev) => [...prev, pt])}
@@ -566,6 +670,33 @@ export default function App() {
             onGoImport={() => setActiveTab('import')}
           />
         )}
+
+        {activeTab === 'studio' && (
+          <TabStudioTools
+            currentProjectXml={xmlPreview}
+            project={project}
+            onLoadSampleAndSlice={() => {
+              const { imageData } = generateSampleAnimeCharacter(720, 1080);
+              const rgba = new Uint8ClampedArray(imageData.data);
+              setLoadedSource({
+                name: 'Sample_Anime_Rig.png',
+                width: imageData.width,
+                height: imageData.height,
+                wasDownscaled: false,
+                originalRgba: rgba,
+              });
+              sliceImageIntoLayers(rgba, imageData.width, imageData.height, {
+                mode: 'rig80',
+                targetCount: DEFAULT_LAYERS,
+                gridPattern: 'grid',
+              }).then((sliced) => {
+                setProject(sliced);
+                setSelectedLayerId(sliced.layers[0]?.id ?? null);
+              });
+            }}
+            onGoImport={() => setActiveTab('import')}
+          />
+        )}
       </main>
 
       {/* Mobile Bottom Tab Bar (56px height + safe area, <= 15% aggregate sticky height) */}
@@ -573,7 +704,7 @@ export default function App() {
         aria-label="Navigasi bawah mobile"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#0D0F14]/95 backdrop-blur-md border-t border-[#252934] pb-safe shadow-[0_-8px_24px_rgba(0,0,0,0.6)]"
       >
-        <div className="grid grid-cols-5 h-14">
+        <div className="grid grid-cols-6 h-14">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -582,18 +713,18 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+                className={`relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 px-0.5 transition-colors cursor-pointer ${
                   active ? 'text-[#F8FAFC]' : 'text-[#7C8499] hover:text-[#CBD5E1]'
                 }`}
               >
                 {active && (
                   <span
                     aria-hidden="true"
-                    className="absolute top-0 left-1/2 -translate-x-1/2 w-7 h-0.5 rounded-full bg-[#E2E8F0]"
+                    className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-0.5 rounded-full bg-[#E2E8F0]"
                   />
                 )}
-                <Icon className="w-5 h-5" strokeWidth={active ? 2.25 : 1.75} />
-                <span className="text-[11px] font-medium tracking-tight leading-none">
+                <Icon className="w-[18px] h-[18px] shrink-0" strokeWidth={active ? 2.25 : 1.75} />
+                <span className="text-[10px] font-medium tracking-tight leading-none whitespace-nowrap">
                   {item.label}
                 </span>
               </button>
