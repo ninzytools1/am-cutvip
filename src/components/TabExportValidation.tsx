@@ -310,6 +310,42 @@ export const TabExportValidation: React.FC<TabExportValidationProps> = ({
               className="w-5 h-5 accent-[#00f2ff] shrink-0"
             />
           </label>
+
+          {/* Option 4: Split Export per Group (7 Light XMLs) */}
+          <label className="min-h-[52px] p-3.5 rounded-xl bg-[#0e0e16] border border-[#222232] flex items-center justify-between gap-3 cursor-pointer">
+            <div>
+              <div className="text-sm font-medium text-slate-100">Split Export per Grup (7 XML Kecil)</div>
+              <div className="text-xs text-slate-400">
+                Pecah hasil ekspor jadi Grup A–G di folder <code className="text-slate-200">xml_grup/</code> agar ringan di HP
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={exportOptions.splitExportByGroup}
+              onChange={(e) =>
+                onChangeOptions({ ...exportOptions, splitExportByGroup: e.target.checked })
+              }
+              className="w-5 h-5 accent-[#00f2ff] shrink-0"
+            />
+          </label>
+
+          {/* Option 5: Ready-to-Use Idle Animation Keyframes */}
+          <label className="min-h-[52px] p-3.5 rounded-xl bg-[#0e0e16] border border-[#222232] flex items-center justify-between gap-3 cursor-pointer">
+            <div>
+              <div className="text-sm font-medium text-slate-100">Sertakan Animasi Idle</div>
+              <div className="text-xs text-slate-400">
+                Suntikkan keyframe halus di XML (nafas torso/dada + sway lembut poni &amp; rambut belakang)
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={exportOptions.includeIdleAnimation}
+              onChange={(e) =>
+                onChangeOptions({ ...exportOptions, includeIdleAnimation: e.target.checked })
+              }
+              className="w-5 h-5 accent-[#00f2ff] shrink-0"
+            />
+          </label>
         </div>
 
         {/* Included Bundle Contents & AM Relink Info */}
@@ -319,8 +355,8 @@ export const TabExportValidation: React.FC<TabExportValidationProps> = ({
             <span>Isi Paket ZIP & Cara Munculkan Gambar di AM:</span>
           </div>
           <p className="font-mono-tabular text-slate-400">
-            preset_am_cut.xml · slices/{project.layers.length} PNG · manifest_validasi.json ·
-            rekonstruksi_preview.png · README_IMPORT_AM.txt
+            preset_am_cut.xml{exportOptions.splitExportByGroup ? ' · xml_grup/ (Grup A–G)' : ''} · slices/
+            {project.layers.length} PNG · manifest_validasi.json · rekonstruksi_preview.png · README_IMPORT_AM.txt
           </p>
           <p className="text-slate-400 leading-relaxed">
             Di Android, file XML Alight Motion hanya membawa posisi &amp; ukuran kotak{' '}

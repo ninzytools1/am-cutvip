@@ -10,6 +10,7 @@ import {
   Undo2,
   Eye,
   EyeOff,
+  Sparkles,
 } from 'lucide-react';
 import { GROUP_ORDER, GROUPS } from '../core/rigDefinitions';
 import type { EditorTool, GroupId, SliceProject } from '../core/types';
@@ -24,6 +25,8 @@ interface TabCanvasEditorProps {
   onLassoPolygon: (points: Array<{ x: number; y: number }>, targetLayerId: number) => void;
   onCutLineSplit: (p1: { x: number; y: number }, p2: { x: number; y: number }, targetLayerId: number) => void;
   onUndo: () => void;
+  onCleanOrphanPixels?: () => void;
+  orphanNotice?: string | null;
   onGoImport: () => void;
 }
 
@@ -43,6 +46,8 @@ export const TabCanvasEditor: React.FC<TabCanvasEditorProps> = ({
   onLassoPolygon,
   onCutLineSplit,
   onUndo,
+  onCleanOrphanPixels,
+  orphanNotice,
   onGoImport,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -571,6 +576,25 @@ export const TabCanvasEditor: React.FC<TabCanvasEditorProps> = ({
           <p className="text-xs text-slate-300 p-3 rounded-xl bg-[#0e0e16] border border-[#222232]">
             Tarik garis melintasi area layer target untuk membelahnya menjadi bagian _A dan _B.
           </p>
+        )}
+
+        {/* One-Tap Orphan Pixel Cleaner */}
+        {onCleanOrphanPixels && (
+          <div className="pt-3 border-t border-[#20202e] flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={onCleanOrphanPixels}
+              className="min-h-[44px] w-full px-3.5 py-2.5 rounded-xl bg-[#191924] hover:bg-[#232334] border border-[#2d2d44] hover:border-[#00f2ff] text-xs font-semibold text-slate-100 flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <Sparkles className="w-4 h-4 text-[#00f2ff]" />
+              <span>Bersihkan Debu Piksel (1–5px)</span>
+            </button>
+            {orphanNotice && (
+              <p role="status" className="text-[11px] text-[#00f2ff] bg-[#00f2ff]/10 border border-[#00f2ff]/30 rounded-lg px-2.5 py-1.5">
+                {orphanNotice}
+              </p>
+            )}
+          </div>
         )}
 
         {/* Overlay controls */}

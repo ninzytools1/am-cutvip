@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Upload, Paintbrush, Layers, Download } from 'lucide-react';
+import { Upload, Paintbrush, Layers, Images, Download } from 'lucide-react';
 import { TabImport } from './components/TabImport';
 import { TabCanvasEditor } from './components/TabCanvasEditor';
 import { TabLayerInspector } from './components/TabLayerInspector';
+import { TabPotonganPreview } from './components/TabPotonganPreview';
 import { TabExportValidation } from './components/TabExportValidation';
 import { generateSampleAnimeCharacter } from './core/sampleGenerator';
 import {
@@ -12,6 +13,7 @@ import {
   applyBrushStroke,
   applyCutLineSplit,
   applyLassoPolygon,
+  cleanOrphanPixels,
   getForegroundBounds,
   mergeLayers,
   rebalanceProjectToTarget,
@@ -22,7 +24,11 @@ import {
 } from './core/slicer';
 import { validateLayers } from './core/validator';
 import { generateAlightMotionXML } from './core/xmlExporter';
-import { exportProjectZipStreaming, saveBlobCrossPlatform } from './core/zipStreamingExporter';
+import {
+  exportProjectZipStreaming,
+  exportSingleLayerPng,
+  saveBlobCrossPlatform,
+} from './core/zipStreamingExporter';
 import type {
   CutMode,
   ExportOptions,
@@ -31,7 +37,7 @@ import type {
   SliceProject,
 } from './core/types';
 
-type TabId = 'import' | 'canvas' | 'layers' | 'export';
+type TabId = 'import' | 'canvas' | 'layers' | 'potongan' | 'export';
 
 const MAX_IMAGE_SIDE = 2048;
 const MAX_UNDO_STEPS = 6;
@@ -83,17 +89,21 @@ export default function App() {
   const [undoStack, setUndoStack] = useState<SliceProject[]>([]);
   const [selectedLayerId, setSelectedLayerId] = useState<number | null>(null);
 
-  // Export state
+  // Export & cleaner states
   const [exportOptions, setExportOptions] = useState<ExportOptions>({
     groupByNull: true,
     fullCanvasPng: false,
     guideVectorPlaceholder: false,
+    splitExportByGroup: false,
+    includeIdleAnimation: false,
     fps: 60,
     durationMs: 5000,
   });
   const [isExporting, setIsExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [orphanNotice, setOrphanNotice] = useState<string | null>(null);
+  const [singlePngNotice, setSinglePngNotice] = useState<string | null>(null);
 
   // Effective RGBA after optional edge-protected flood-fill background removal
   const processedSource = useMemo(() => {
@@ -335,10 +345,38 @@ export default function App() {
     }
   }, [project, validationReport, xmlPreview]);
 
+  const handleCleanOrphanPixels = useCallback(() => {
+    if (!project) return;
+    const { project: cleaned, cleanedPixels, cleanedIslands } = cleanOrphanPixels(project, 5);
+    if (cleanedIslands > 0) {
+      commitProjectEdit(cleaned);
+      setOrphanNotice(
+        `Debu piksel dibersihkan: ${cleanedIslands} pulau nyasar (${cleanedPixels} piksel) digabung ke tetangga terdekat.`
+      );
+    } else {
+      setOrphanNotice('Tidak ditemukan debu piksel nyasar (1–5 px). Semua partisi sudah bersih.');
+    }
+  }, [project, commitProjectEdit]);
+
+  const handleDownloadSinglePng = useCallback(
+    async (layer: SliceProject['layers'][number]) => {
+      if (!project) return;
+      setSinglePngNotice(null);
+      try {
+        const res = await exportSingleLayerPng(project, layer);
+        setSinglePngNotice(res.message);
+      } catch (err) {
+        setSinglePngNotice(err instanceof Error ? err.message : 'Gagal mengunduh PNG potongan.');
+      }
+    },
+    [project]
+  );
+
   const navItems: Array<{ id: TabId; label: string; icon: typeof Upload }> = [
     { id: 'import', label: 'Import', icon: Upload },
     { id: 'canvas', label: 'Kanvas', icon: Paintbrush },
     { id: 'layers', label: 'Layer', icon: Layers },
+    { id: 'potongan', label: 'Potongan', icon: Images },
     { id: 'export', label: 'Export', icon: Download },
   ];
 
@@ -447,6 +485,8 @@ export default function App() {
               }
             }}
             onUndo={handleUndo}
+            onCleanOrphanPixels={handleCleanOrphanPixels}
+            orphanNotice={orphanNotice}
             onGoImport={() => setActiveTab('import')}
           />
         )}
@@ -460,6 +500,10 @@ export default function App() {
               setSelectedLayerId(layerId);
               setActiveTab('canvas');
             }}
+            onPreviewSlice={(layerId) => {
+              setSelectedLayerId(layerId);
+              setActiveTab('potongan');
+            }}
             onToggleVisibility={handleToggleLayerVisibility}
             onRenameLayer={handleRenameLayer}
             onSplitLayer={(layerId) => {
@@ -471,6 +515,23 @@ export default function App() {
             onAutoRebalance={() => {
               if (project) commitProjectEdit(rebalanceProjectToTarget(project, project.targetCount));
             }}
+            onCleanOrphanPixels={handleCleanOrphanPixels}
+            orphanNotice={orphanNotice}
+            onGoImport={() => setActiveTab('import')}
+          />
+        )}
+
+        {activeTab === 'potongan' && (
+          <TabPotonganPreview
+            project={project}
+            selectedLayerId={selectedLayerId}
+            onSelectLayer={setSelectedLayerId}
+            onEditOnCanvas={(layerId) => {
+              setSelectedLayerId(layerId);
+              setActiveTab('canvas');
+            }}
+            onDownloadSinglePng={handleDownloadSinglePng}
+            downloadNotice={singlePngNotice}
             onGoImport={() => setActiveTab('import')}
           />
         )}
@@ -496,7 +557,7 @@ export default function App() {
         aria-label="Navigasi bawah mobile"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#12121a]/95 backdrop-blur-md border-t border-[#222232] pb-safe"
       >
-        <div className="grid grid-cols-4 h-14">
+        <div className="grid grid-cols-5 h-14">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -510,7 +571,7 @@ export default function App() {
                 }`}
               >
                 <Icon className="w-5 h-5" />
-                <span className="text-[11px] font-medium tracking-tight leading-none">
+                <span className="text-[10px] font-medium tracking-tight leading-none">
                   {item.label}
                 </span>
               </button>

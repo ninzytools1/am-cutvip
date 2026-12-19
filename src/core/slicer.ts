@@ -1235,3 +1235,133 @@ export function refreshProjectMetadata(project: SliceProject, newLabelMap?: Int3
     layers,
   };
 }
+
+/**
+ * Orphan Pixel Cleaner ("Pembersih Debu Piksel"):
+ * Scans labelMap for small disconnected pixel islands (1..maxIslandSize px) belonging to a layer
+ * that also has a main body, and merges each stray speck into its most frequent touching neighbor layer.
+ * Preserves 100% foreground coverage, 0% overlap, and guarantees zero empty layers.
+ */
+export function cleanOrphanPixels(
+  project: SliceProject,
+  maxIslandSize = 5
+): { project: SliceProject; cleanedPixels: number; cleanedIslands: number } {
+  const { width, height } = project;
+  const total = width * height;
+  if (total === 0) return { project, cleanedPixels: 0, cleanedIslands: 0 };
+
+  const labelMap = new Int32Array(project.labelMap);
+  const visited = new Uint8Array(total);
+  const queue = new Int32Array(total);
+
+  const counts = new Map<number, number>();
+  for (const l of project.layers) {
+    counts.set(l.id, l.pixelCount);
+  }
+
+  let cleanedPixels = 0;
+  let cleanedIslands = 0;
+
+  for (let startIdx = 0; startIdx < total; startIdx++) {
+    const owner = labelMap[startIdx];
+    if (owner <= 0 || visited[startIdx]) continue;
+
+    // 4-connected BFS to collect contiguous island of `owner`
+    let head = 0;
+    let tail = 0;
+    visited[startIdx] = 1;
+    queue[tail++] = startIdx;
+
+    while (head < tail) {
+      const idx = queue[head++];
+      const x = idx % width;
+      const y = (idx - x) / width;
+
+      if (x > 0) {
+        const nb = idx - 1;
+        if (!visited[nb] && labelMap[nb] === owner) {
+          visited[nb] = 1;
+          queue[tail++] = nb;
+        }
+      }
+      if (x < width - 1) {
+        const nb = idx + 1;
+        if (!visited[nb] && labelMap[nb] === owner) {
+          visited[nb] = 1;
+          queue[tail++] = nb;
+        }
+      }
+      if (y > 0) {
+        const nb = idx - width;
+        if (!visited[nb] && labelMap[nb] === owner) {
+          visited[nb] = 1;
+          queue[tail++] = nb;
+        }
+      }
+      if (y < height - 1) {
+        const nb = idx + width;
+        if (!visited[nb] && labelMap[nb] === owner) {
+          visited[nb] = 1;
+          queue[tail++] = nb;
+        }
+      }
+    }
+
+    const islandSize = tail;
+    const ownerTotal = counts.get(owner) ?? 0;
+    // Only merge small stray specks that won't empty the layer
+    if (islandSize <= maxIslandSize && ownerTotal > islandSize) {
+      const neighborFreq = new Map<number, number>();
+      for (let i = 0; i < islandSize; i++) {
+        const idx = queue[i];
+        const x = idx % width;
+        const y = (idx - x) / width;
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= height) continue;
+          const rowOff = ny * width;
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const nx = x + dx;
+            if (nx < 0 || nx >= width) continue;
+            const nbOwner = labelMap[rowOff + nx];
+            if (nbOwner > 0 && nbOwner !== owner) {
+              neighborFreq.set(nbOwner, (neighborFreq.get(nbOwner) ?? 0) + 1);
+            }
+          }
+        }
+      }
+
+      if (neighborFreq.size > 0) {
+        let bestNeighbor = -1;
+        let bestHits = -1;
+        for (const [nbId, hits] of neighborFreq.entries()) {
+          if (hits > bestHits) {
+            bestHits = hits;
+            bestNeighbor = nbId;
+          }
+        }
+        if (bestNeighbor > 0) {
+          for (let i = 0; i < islandSize; i++) {
+            labelMap[queue[i]] = bestNeighbor;
+          }
+          counts.set(owner, ownerTotal - islandSize);
+          counts.set(bestNeighbor, (counts.get(bestNeighbor) ?? 0) + islandSize);
+          cleanedPixels += islandSize;
+          cleanedIslands++;
+        }
+      }
+    }
+  }
+
+  if (cleanedPixels === 0) {
+    return { project, cleanedPixels: 0, cleanedIslands: 0 };
+  }
+
+  return {
+    project: refreshProjectMetadata(project, labelMap),
+    cleanedPixels,
+    cleanedIslands,
+  };
+}
+

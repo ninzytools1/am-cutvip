@@ -1,6 +1,11 @@
 import JSZip from 'jszip';
-import type { ExportOptions, ExportProgress, SliceProject, ValidationReport } from './types';
-import { generateAlightMotionXML, generateManifestJson, generateReadmeTxt } from './xmlExporter';
+import type { ExportOptions, ExportProgress, LayerMetadata, SliceProject, ValidationReport } from './types';
+import {
+  generateAlightMotionXML,
+  generateGroupSplitXMLs,
+  generateManifestJson,
+  generateReadmeTxt,
+} from './xmlExporter';
 
 export interface SaveResult {
   target: 'capacitor' | 'browser';
@@ -297,6 +302,12 @@ export async function exportProjectZipStreaming(
   const readmeStr = generateReadmeTxt(project, options);
 
   zip.file('preset_am_cut.xml', xmlStr);
+  if (options.splitExportByGroup) {
+    const groupXmls = generateGroupSplitXMLs(project, options);
+    for (const gItem of groupXmls) {
+      zip.file(gItem.filename, gItem.xml);
+    }
+  }
   zip.file('manifest_validasi.json', manifestStr);
   zip.file('README_IMPORT_AM.txt', readmeStr);
 
@@ -322,4 +333,45 @@ export async function exportProjectZipStreaming(
 
   const filename = `AM_Cut_${project.layers.length}Layers_${project.width}x${project.height}.zip`;
   return { blob: zipBlob, filename };
+}
+
+/**
+ * Exports a single isolated layer as a cropped transparent PNG using one scratch canvas.
+ */
+export async function exportSingleLayerPng(
+  project: SliceProject,
+  layer: LayerMetadata
+): Promise<SaveResult> {
+  const { width: imgW, sourceData, labelMap } = project;
+  const { x: bx, y: by, w: outW, h: outH } = layer.bbox;
+  const canvas = document.createElement('canvas');
+  canvas.width = outW;
+  canvas.height = outH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D tidak tersedia');
+
+  const imgData = ctx.createImageData(outW, outH);
+  const dest = imgData.data;
+
+  for (let dy = 0; dy < outH; dy++) {
+    const srcRow = (by + dy) * imgW;
+    const dstRow = dy * outW;
+    for (let dx = 0; dx < outW; dx++) {
+      const sIdx = srcRow + bx + dx;
+      if (labelMap[sIdx] === layer.id) {
+        const sp = sIdx * 4;
+        const dp = (dstRow + dx) * 4;
+        dest[dp] = sourceData[sp];
+        dest[dp + 1] = sourceData[sp + 1];
+        dest[dp + 2] = sourceData[sp + 2];
+        dest[dp + 3] = sourceData[sp + 3];
+      }
+    }
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+  const blob = await canvasToPngBlob(canvas);
+  canvas.width = 1;
+  canvas.height = 1;
+  return saveBlobCrossPlatform(blob, `${layer.name}.png`);
 }

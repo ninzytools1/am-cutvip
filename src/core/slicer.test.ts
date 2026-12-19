@@ -4,6 +4,7 @@ import {
   applyBrushStroke,
   applyCutLineSplit,
   applyLassoPolygon,
+  cleanOrphanPixels,
   mergeLayers,
   rebalanceProjectToTarget,
   removeBackgroundFloodFill,
@@ -12,7 +13,7 @@ import {
   splitLayerById,
 } from './slicer';
 import { validateLayers, validateXML } from './validator';
-import { escapeXml, generateAlightMotionXML } from './xmlExporter';
+import { escapeXml, generateAlightMotionXML, generateGroupSplitXMLs } from './xmlExporter';
 import { saveBlobCrossPlatform } from './zipStreamingExporter';
 
 /**
@@ -47,6 +48,8 @@ test('rig80 slices full-body image into exact 80 unique layers with 0 overlap an
     groupByNull: true,
     fullCanvasPng: false,
     guideVectorPlaceholder: false,
+    splitExportByGroup: false,
+    includeIdleAnimation: false,
     fps: 60,
     durationMs: 5000,
   });
@@ -79,6 +82,8 @@ test('rig80 auto-rebalances half-body sparse sprite to exact target N (80 and 87
       groupByNull: false,
       fullCanvasPng: false,
       guideVectorPlaceholder: true,
+      splitExportByGroup: false,
+      includeIdleAnimation: false,
       fps: 60,
       durationMs: 5000,
     });
@@ -109,6 +114,8 @@ test('smartGrid and rig80 support 120+ layers up to 160 with 0 overlap and 0 pix
       groupByNull: true,
       fullCanvasPng: false,
       guideVectorPlaceholder: false,
+      splitExportByGroup: false,
+      includeIdleAnimation: false,
       fps: 60,
       durationMs: 5000,
     });
@@ -154,6 +161,8 @@ test('manual brush, lasso, cutline, merge, split, and rebalance maintain 100% co
     groupByNull: true,
     fullCanvasPng: false,
     guideVectorPlaceholder: false,
+    splitExportByGroup: false,
+    includeIdleAnimation: false,
     fps: 60,
     durationMs: 5000,
   });
@@ -259,6 +268,8 @@ test('validator blocks export on empty layer, duplicate name, missing pixel, or 
     groupByNull: false,
     fullCanvasPng: false,
     guideVectorPlaceholder: false,
+    splitExportByGroup: false,
+    includeIdleAnimation: false,
     fps: 60,
     durationMs: 5000,
   });
@@ -291,6 +302,8 @@ test('XML escaping, Alight Motion shape fillType="media", and center-relative of
     groupByNull: true,
     fullCanvasPng: false,
     guideVectorPlaceholder: false,
+    splitExportByGroup: false,
+    includeIdleAnimation: false,
     fps: 60,
     durationMs: 5000,
   });
@@ -341,3 +354,93 @@ test('Capacitor Android saveBlobCrossPlatform uses recursive:true, falls back fr
     delete (globalThis as unknown as { Capacitor?: unknown }).Capacitor;
   }
 });
+
+test('cleanOrphanPixels merges small 1-5px islands into touching neighbor without losing pixels or emptying layers', async () => {
+  const w = 120;
+  const h = 160;
+  const rgba = createSyntheticCharacter(w, h, false);
+  const project = await sliceImageIntoLayers(rgba, w, h, {
+    mode: 'rig80',
+    targetCount: 80,
+    gridPattern: 'grid',
+  });
+
+  // Inject two stray 1px & 3px islands belonging to layer 1 deep inside layer 80's region
+  const targetLayer = project.layers[project.layers.length - 1];
+  const donorLayerId = project.layers[0].id;
+  const bx = targetLayer.bbox.x;
+  const by = targetLayer.bbox.y;
+
+  const tamperedMap = new Int32Array(project.labelMap);
+  let injected = 0;
+  for (let y = by + 2; y < by + targetLayer.bbox.h - 2 && injected < 3; y++) {
+    for (let x = bx + 2; x < bx + targetLayer.bbox.w - 2 && injected < 3; x++) {
+      const idx = y * w + x;
+      if (tamperedMap[idx] === targetLayer.id) {
+        tamperedMap[idx] = donorLayerId;
+        injected++;
+      }
+    }
+  }
+  assert.ok(injected > 0);
+
+  const tamperedProject = { ...project, labelMap: tamperedMap };
+  const { project: cleaned, cleanedPixels, cleanedIslands } = cleanOrphanPixels(tamperedProject, 5);
+  assert.ok(cleanedIslands >= 1);
+  assert.ok(cleanedPixels >= injected);
+
+  const xml = generateAlightMotionXML(cleaned, {
+    groupByNull: true,
+    fullCanvasPng: false,
+    guideVectorPlaceholder: false,
+    splitExportByGroup: false,
+    includeIdleAnimation: false,
+    fps: 60,
+    durationMs: 5000,
+  });
+  const report = validateLayers(cleaned, xml);
+  assert.equal(report.actualCount, 80);
+  assert.equal(report.missingPixels, 0);
+  assert.equal(report.overlapPixels, 0);
+  assert.equal(report.zeroEmptyOk, true);
+  assert.equal(report.allPassed, true);
+});
+
+test('generateGroupSplitXMLs produces 7 lightweight per-group XMLs and includeIdleAnimation emits <kf> keyframes', async () => {
+  const w = 160;
+  const h = 240;
+  const rgba = createSyntheticCharacter(w, h, false);
+  const project = await sliceImageIntoLayers(rgba, w, h, {
+    mode: 'rig80',
+    targetCount: 80,
+    gridPattern: 'grid',
+  });
+
+  const opts = {
+    groupByNull: true,
+    fullCanvasPng: false,
+    guideVectorPlaceholder: false,
+    splitExportByGroup: true,
+    includeIdleAnimation: true,
+    fps: 60,
+    durationMs: 5000,
+  };
+
+  const masterXml = generateAlightMotionXML(project, opts);
+  assert.equal(validateXML(masterXml).valid, true);
+  assert.ok(masterXml.includes('<kf t="0.250000"'));
+  assert.ok(masterXml.includes('e="cubicBezier 0.42 0.0 0.58 1.0"'));
+  assert.ok(masterXml.includes('<scale>\n        <kf'));
+  assert.ok(masterXml.includes('<rotation>\n        <kf'));
+
+  const splitXmls = generateGroupSplitXMLs(project, opts);
+  assert.equal(splitXmls.length, 7);
+  const sumLayers = splitXmls.reduce((acc, item) => acc + item.layerCount, 0);
+  assert.equal(sumLayers, project.layers.length);
+  for (const item of splitXmls) {
+    assert.ok(item.filename.startsWith('xml_grup/Grup_'));
+    assert.equal(validateXML(item.xml).valid, true, `Invalid XML in ${item.filename}`);
+    assert.ok(item.xml.includes('fillType="media"'));
+  }
+});
+

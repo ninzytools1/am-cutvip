@@ -11,6 +11,8 @@ import {
   CheckCircle2,
   AlertCircle,
   RefreshCw,
+  Images,
+  Sparkles,
 } from 'lucide-react';
 import { GROUP_ORDER, GROUPS } from '../core/rigDefinitions';
 import { MAX_LAYERS, MIN_LAYERS, sanitizeAsciiName } from '../core/slicer';
@@ -26,6 +28,9 @@ interface TabLayerInspectorProps {
   onSplitLayer: (layerId: number) => void;
   onMergeLayer: (fromLayerId: number, intoLayerId: number) => void;
   onAutoRebalance: () => void;
+  onPreviewSlice?: (layerId: number) => void;
+  onCleanOrphanPixels?: () => void;
+  orphanNotice?: string | null;
   onGoImport: () => void;
 }
 
@@ -90,6 +95,9 @@ export const TabLayerInspector: React.FC<TabLayerInspectorProps> = ({
   onSplitLayer,
   onMergeLayer,
   onAutoRebalance,
+  onPreviewSlice,
+  onCleanOrphanPixels,
+  orphanNotice,
   onGoImport,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -187,13 +195,24 @@ export const TabLayerInspector: React.FC<TabLayerInspectorProps> = ({
           />
         </div>
 
-        <div className="flex items-center justify-between sm:justify-end gap-3">
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5">
           <div className="text-xs text-slate-300 font-mono-tabular">
             Total:{' '}
             <span className={countMismatch ? 'text-[#ff0055] font-semibold' : 'text-[#00f2ff] font-semibold'}>
               {project.layers.length}/{project.targetCount}
             </span>
           </div>
+
+          {onCleanOrphanPixels && (
+            <button
+              type="button"
+              onClick={onCleanOrphanPixels}
+              className="min-h-[44px] px-3 py-2 rounded-xl bg-[#191924] hover:bg-[#232334] border border-[#2d2d44] hover:border-[#00f2ff] text-slate-100 text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#00f2ff]" />
+              <span>Bersihkan Debu</span>
+            </button>
+          )}
 
           {countMismatch && (
             <button
@@ -207,6 +226,12 @@ export const TabLayerInspector: React.FC<TabLayerInspectorProps> = ({
           )}
         </div>
       </div>
+
+      {orphanNotice && (
+        <div role="status" className="px-4 py-2.5 rounded-xl bg-[#00f2ff]/10 border border-[#00f2ff]/35 text-xs text-[#00f2ff]">
+          {orphanNotice}
+        </div>
+      )}
 
       {/* Grouped Accordion (Grup A-G) */}
       <div className="flex flex-col gap-3">
@@ -367,6 +392,18 @@ export const TabLayerInspector: React.FC<TabLayerInspectorProps> = ({
 
                             {/* Action Buttons */}
                             <div className="flex items-center gap-1 shrink-0">
+                              {onPreviewSlice && (
+                                <button
+                                  type="button"
+                                  aria-label={`Lihat potongan ${layer.name}`}
+                                  title="Lihat Potongan Terpisah"
+                                  onClick={() => onPreviewSlice(layer.id)}
+                                  className="min-h-[44px] min-w-[44px] rounded-xl hover:bg-[#222233] text-slate-300 hover:text-[#00f2ff] flex items-center justify-center cursor-pointer"
+                                >
+                                  <Images className="w-4 h-4" />
+                                </button>
+                              )}
+
                               <button
                                 type="button"
                                 aria-label={`Highlight ${layer.name} di kanvas`}

@@ -64,6 +64,8 @@ export interface ExportOptions {
   groupByNull: boolean;
   fullCanvasPng: boolean;
   guideVectorPlaceholder: boolean;
+  splitExportByGroup: boolean;
+  includeIdleAnimation: boolean;
   fps: number;
   durationMs: number;
 }
