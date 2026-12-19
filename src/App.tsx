@@ -1,0 +1,519 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Upload, Paintbrush, Layers, Download } from 'lucide-react';
+import { TabImport } from './components/TabImport';
+import { TabCanvasEditor } from './components/TabCanvasEditor';
+import { TabLayerInspector } from './components/TabLayerInspector';
+import { TabExportValidation } from './components/TabExportValidation';
+import { generateSampleAnimeCharacter } from './core/sampleGenerator';
+import {
+  DEFAULT_LAYERS,
+  MAX_LAYERS,
+  MIN_LAYERS,
+  applyBrushStroke,
+  applyCutLineSplit,
+  applyLassoPolygon,
+  getForegroundBounds,
+  mergeLayers,
+  rebalanceProjectToTarget,
+  removeBackgroundFloodFill,
+  sanitizeAsciiName,
+  sliceImageIntoLayers,
+  splitLayerById,
+} from './core/slicer';
+import { validateLayers } from './core/validator';
+import { generateAlightMotionXML } from './core/xmlExporter';
+import { exportProjectZipStreaming, saveBlobCrossPlatform } from './core/zipStreamingExporter';
+import type {
+  CutMode,
+  ExportOptions,
+  ExportProgress,
+  GridPattern,
+  SliceProject,
+} from './core/types';
+
+type TabId = 'import' | 'canvas' | 'layers' | 'export';
+
+const MAX_IMAGE_SIDE = 2048;
+const MAX_UNDO_STEPS = 6;
+
+interface LoadedSource {
+  name: string;
+  width: number;
+  height: number;
+  wasDownscaled: boolean;
+  originalRgba: Uint8ClampedArray;
+}
+
+function rgbaToDataUrl(rgba: Uint8ClampedArray, width: number, height: number): string {
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = height;
+  const ctx = c.getContext('2d');
+  if (!ctx) return '';
+  const imgData = new ImageData(new Uint8ClampedArray(rgba), width, height);
+  ctx.putImageData(imgData, 0, 0);
+  const url = c.toDataURL('image/png');
+  c.width = 1;
+  c.height = 1;
+  return url;
+}
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<TabId>('import');
+
+  // Loaded image state
+  const [loadedSource, setLoadedSource] = useState<LoadedSource | null>(null);
+  const [removeBgEnabled, setRemoveBgEnabled] = useState(false);
+  const [bgTolerance, setBgTolerance] = useState(28);
+
+  // Slicer settings (locked 41..90, default 80)
+  const [mode, setMode] = useState<CutMode>('rig80');
+  const [gridPattern, setGridPattern] = useState<GridPattern>('grid');
+  const [targetCount, setTargetCount] = useState<number>(DEFAULT_LAYERS);
+
+  // Slicing progress & errors
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [progressText, setProgressText] = useState('');
+  const [progressPct, setProgressPct] = useState(0);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Active sliced project & bounded undo history
+  const [project, setProject] = useState<SliceProject | null>(null);
+  const [undoStack, setUndoStack] = useState<SliceProject[]>([]);
+  const [selectedLayerId, setSelectedLayerId] = useState<number | null>(null);
+
+  // Export state
+  const [exportOptions, setExportOptions] = useState<ExportOptions>({
+    groupByNull: true,
+    fullCanvasPng: false,
+    guideVectorPlaceholder: false,
+    fps: 60,
+    durationMs: 5000,
+  });
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportProgress, setExportProgress] = useState<ExportProgress | null>(null);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
+
+  // Effective RGBA after optional flood-fill background removal
+  const processedSource = useMemo(() => {
+    if (!loadedSource) return null;
+    const rgba = removeBgEnabled
+      ? removeBackgroundFloodFill(
+          loadedSource.originalRgba,
+          loadedSource.width,
+          loadedSource.height,
+          bgTolerance
+        )
+      : loadedSource.originalRgba;
+    const bounds = getForegroundBounds(rgba, loadedSource.width, loadedSource.height);
+    const previewUrl = rgbaToDataUrl(rgba, loadedSource.width, loadedSource.height);
+    return {
+      rgba,
+      foregroundPixels: bounds.foregroundCount,
+      previewUrl,
+    };
+  }, [loadedSource, removeBgEnabled, bgTolerance]);
+
+  // Real-time XML generation & 6-gate validation
+  const { xmlPreview, validationReport } = useMemo(() => {
+    if (!project) return { xmlPreview: '', validationReport: null };
+    const xml = generateAlightMotionXML(project, exportOptions);
+    const report = validateLayers(project, xml);
+    return { xmlPreview: xml, validationReport: report };
+  }, [project, exportOptions]);
+
+  const commitProjectEdit = useCallback((nextProject: SliceProject) => {
+    setProject((prev) => {
+      if (prev && prev !== nextProject) {
+        setUndoStack((stack) => [...stack.slice(-(MAX_UNDO_STEPS - 1)), prev]);
+      }
+      return nextProject;
+    });
+  }, []);
+
+  const handleUndo = useCallback(() => {
+    setUndoStack((stack) => {
+      if (stack.length === 0) return stack;
+      const previous = stack[stack.length - 1];
+      setProject(previous);
+      return stack.slice(0, -1);
+    });
+  }, []);
+
+  const handleFileSelected = useCallback((file: File) => {
+    setErrorMsg(null);
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      let w = img.naturalWidth;
+      let h = img.naturalHeight;
+      let wasDownscaled = false;
+
+      if (Math.max(w, h) > MAX_IMAGE_SIDE) {
+        const scale = MAX_IMAGE_SIDE / Math.max(w, h);
+        w = Math.round(w * scale);
+        h = Math.round(h * scale);
+        wasDownscaled = true;
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        setErrorMsg('Canvas 2D tidak didukung di perangkat ini.');
+        return;
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      const imageData = ctx.getImageData(0, 0, w, h);
+      canvas.width = 1;
+      canvas.height = 1;
+
+      setLoadedSource({
+        name: file.name,
+        width: w,
+        height: h,
+        wasDownscaled,
+        originalRgba: new Uint8ClampedArray(imageData.data),
+      });
+      setProject(null);
+      setUndoStack([]);
+      setExportNotice(null);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      setErrorMsg('Gagal membaca file gambar. Gunakan format PNG, JPG, atau WebP.');
+    };
+    img.src = objectUrl;
+  }, []);
+
+  const handleLoadSample = useCallback(() => {
+    setErrorMsg(null);
+    const { imageData } = generateSampleAnimeCharacter(720, 1080);
+    setLoadedSource({
+      name: 'Sample_Anime_Rig.png',
+      width: imageData.width,
+      height: imageData.height,
+      wasDownscaled: false,
+      originalRgba: new Uint8ClampedArray(imageData.data),
+    });
+    setRemoveBgEnabled(false);
+    setProject(null);
+    setUndoStack([]);
+    setExportNotice(null);
+  }, []);
+
+  const handleRunSlice = useCallback(async () => {
+    if (!loadedSource || !processedSource) return;
+    setErrorMsg(null);
+    setIsProcessing(true);
+    setProgressText('Memulai pemotongan...');
+    setProgressPct(5);
+    setExportNotice(null);
+
+    try {
+      const clampedTarget = Math.max(MIN_LAYERS, Math.min(MAX_LAYERS, targetCount));
+      const sliced = await sliceImageIntoLayers(
+        processedSource.rgba,
+        loadedSource.width,
+        loadedSource.height,
+        {
+          mode,
+          targetCount: clampedTarget,
+          gridPattern,
+          yieldToUi: true,
+          onProgress: (cur, tot, message) => {
+            setProgressText(message);
+            setProgressPct(Math.min(99, Math.round((cur / Math.max(1, tot)) * 100)));
+          },
+        }
+      );
+
+      setProgressPct(100);
+      setProgressText(`Selesai (${sliced.layers.length} layer unik)`);
+      setProject(sliced);
+      setUndoStack([]);
+      setSelectedLayerId(sliced.layers[0]?.id ?? null);
+      setActiveTab('canvas');
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Terjadi kesalahan saat memotong gambar.');
+    } finally {
+      setIsProcessing(false);
+    }
+  }, [loadedSource, processedSource, targetCount, mode, gridPattern]);
+
+  // Support ?autostart=1 for quick automated inspection
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1' && !loadedSource) {
+      const { imageData } = generateSampleAnimeCharacter(720, 1080);
+      const rgba = new Uint8ClampedArray(imageData.data);
+      setLoadedSource({
+        name: 'Sample_Anime_Rig.png',
+        width: imageData.width,
+        height: imageData.height,
+        wasDownscaled: false,
+        originalRgba: rgba,
+      });
+      sliceImageIntoLayers(rgba, imageData.width, imageData.height, {
+        mode: 'rig80',
+        targetCount: DEFAULT_LAYERS,
+        gridPattern: 'grid',
+      }).then((sliced) => {
+        setProject(sliced);
+        setSelectedLayerId(sliced.layers[0]?.id ?? null);
+        setActiveTab('canvas');
+      });
+    }
+  }, [loadedSource]);
+
+  const handleToggleLayerVisibility = useCallback((layerId: number) => {
+    setProject((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        layers: prev.layers.map((l) => (l.id === layerId ? { ...l, visible: !l.visible } : l)),
+      };
+    });
+  }, []);
+
+  const handleRenameLayer = useCallback(
+    (layerId: number, rawNewName: string) => {
+      if (!project) return;
+      const safe = sanitizeAsciiName(rawNewName);
+      const existingNames = new Set(
+        project.layers.filter((l) => l.id !== layerId).map((l) => l.name)
+      );
+      let unique = safe;
+      let suffix = 2;
+      while (existingNames.has(unique)) {
+        unique = `${safe}_${suffix++}`;
+      }
+      commitProjectEdit({
+        ...project,
+        layers: project.layers.map((l) => (l.id === layerId ? { ...l, name: unique } : l)),
+      });
+    },
+    [project, commitProjectEdit]
+  );
+
+  const handleExportZip = useCallback(async () => {
+    if (!project || !validationReport || !validationReport.allPassed) return;
+    setIsExporting(true);
+    setExportNotice(null);
+    try {
+      const { blob, filename } = await exportProjectZipStreaming(
+        project,
+        validationReport,
+        exportOptions,
+        (prog) => setExportProgress(prog)
+      );
+      const target = await saveBlobCrossPlatform(blob, filename);
+      setExportNotice(
+        target === 'capacitor'
+          ? `Tersimpan di penyimpanan Android: Download/${filename}`
+          : `Berhasil mengunduh ${filename} (${(blob.size / 1024).toFixed(0)} KB).`
+      );
+    } catch (err) {
+      setExportNotice(err instanceof Error ? err.message : 'Gagal mengekspor ZIP.');
+    } finally {
+      setIsExporting(false);
+    }
+  }, [project, validationReport, exportOptions]);
+
+  const handleExportXmlOnly = useCallback(async () => {
+    if (!project || !validationReport || !validationReport.allPassed || !xmlPreview) return;
+    const blob = new Blob([xmlPreview], { type: 'application/xml;charset=utf-8' });
+    const filename = 'preset_am_cut.xml';
+    const target = await saveBlobCrossPlatform(blob, filename);
+    setExportNotice(
+      target === 'capacitor'
+        ? `XML tersimpan di Download/${filename}`
+        : `Berhasil mengunduh ${filename}.`
+    );
+  }, [project, validationReport, xmlPreview]);
+
+  const navItems: Array<{ id: TabId; label: string; icon: typeof Upload }> = [
+    { id: 'import', label: 'Import', icon: Upload },
+    { id: 'canvas', label: 'Kanvas', icon: Paintbrush },
+    { id: 'layers', label: 'Layer', icon: Layers },
+    { id: 'export', label: 'Export', icon: Download },
+  ];
+
+  return (
+    <div className="min-h-screen bg-[#0a0a0f] text-slate-100 flex flex-col">
+      {/* Compact Sticky Top Bar (48px) */}
+      <header className="sticky top-0 z-30 h-12 bg-[#0a0a0f]/95 backdrop-blur-md border-b border-[#1e1e2b]">
+        <div className="max-w-7xl mx-auto h-full px-4 flex items-center justify-between gap-6">
+          <span className="font-display text-lg font-bold tracking-tight text-slate-100 whitespace-nowrap shrink-0">
+            AM <span className="text-[#00f2ff]">Cut</span>
+          </span>
+
+          {/* Desktop 4-tab navigation */}
+          <nav className="hidden md:flex items-center gap-6" aria-label="Navigasi utama">
+            {navItems.map((item) => {
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={`min-h-[40px] px-1 text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+                    active
+                      ? 'border-[#00f2ff] text-[#00f2ff]'
+                      : 'border-transparent text-slate-400 hover:text-slate-100'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Single contextual summary action */}
+          <button
+            type="button"
+            onClick={() => setActiveTab(project ? 'export' : 'import')}
+            className="min-h-[36px] px-3 py-1 rounded-lg bg-[#12121a] border border-[#252536] text-xs font-mono-tabular text-slate-200 hover:border-[#00f2ff] whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {project
+              ? `${project.layers.length}/${project.targetCount} Layer`
+              : `Target ${targetCount} Layer`}
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content Area (padded for fixed mobile bottom nav) */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 pt-4 pb-24 md:pb-8">
+        {activeTab === 'import' && (
+          <TabImport
+            imageName={loadedSource?.name ?? null}
+            imageWidth={loadedSource?.width ?? 0}
+            imageHeight={loadedSource?.height ?? 0}
+            wasDownscaled={loadedSource?.wasDownscaled ?? false}
+            previewDataUrl={processedSource?.previewUrl ?? null}
+            foregroundPixels={processedSource?.foregroundPixels ?? 0}
+            removeBgEnabled={removeBgEnabled}
+            bgTolerance={bgTolerance}
+            mode={mode}
+            gridPattern={gridPattern}
+            targetCount={targetCount}
+            isProcessing={isProcessing}
+            progressText={progressText}
+            progressPct={progressPct}
+            errorMsg={errorMsg}
+            onFileSelected={handleFileSelected}
+            onLoadSample={handleLoadSample}
+            onToggleRemoveBg={setRemoveBgEnabled}
+            onChangeBgTolerance={setBgTolerance}
+            onChangeMode={setMode}
+            onChangeGridPattern={setGridPattern}
+            onChangeTargetCount={(n) => {
+              const clamped = Math.max(MIN_LAYERS, Math.min(MAX_LAYERS, n));
+              setTargetCount(clamped);
+              if (project) {
+                commitProjectEdit(rebalanceProjectToTarget(project, clamped));
+              }
+            }}
+            onRunSlice={handleRunSlice}
+          />
+        )}
+
+        {activeTab === 'canvas' && (
+          <TabCanvasEditor
+            project={project}
+            selectedLayerId={selectedLayerId}
+            canUndo={undoStack.length > 0}
+            onSelectLayer={setSelectedLayerId}
+            onToggleLayerVisibility={handleToggleLayerVisibility}
+            onBrushStroke={(cx, cy, radius, layerId) => {
+              if (project) commitProjectEdit(applyBrushStroke(project, cx, cy, radius, layerId));
+            }}
+            onLassoPolygon={(points, layerId) => {
+              if (project) commitProjectEdit(applyLassoPolygon(project, points, layerId));
+            }}
+            onCutLineSplit={(p1, p2, layerId) => {
+              if (project) {
+                commitProjectEdit(
+                  applyCutLineSplit(project, p1, p2, layerId, {
+                    createNewLayer: project.layers.length < MAX_LAYERS,
+                  })
+                );
+              }
+            }}
+            onUndo={handleUndo}
+            onGoImport={() => setActiveTab('import')}
+          />
+        )}
+
+        {activeTab === 'layers' && (
+          <TabLayerInspector
+            project={project}
+            validation={validationReport}
+            selectedLayerId={selectedLayerId}
+            onHighlightOnCanvas={(layerId) => {
+              setSelectedLayerId(layerId);
+              setActiveTab('canvas');
+            }}
+            onToggleVisibility={handleToggleLayerVisibility}
+            onRenameLayer={handleRenameLayer}
+            onSplitLayer={(layerId) => {
+              if (project) commitProjectEdit(splitLayerById(project, layerId));
+            }}
+            onMergeLayer={(fromId, intoId) => {
+              if (project) commitProjectEdit(mergeLayers(project, fromId, intoId, false));
+            }}
+            onAutoRebalance={() => {
+              if (project) commitProjectEdit(rebalanceProjectToTarget(project, project.targetCount));
+            }}
+            onGoImport={() => setActiveTab('import')}
+          />
+        )}
+
+        {activeTab === 'export' && (
+          <TabExportValidation
+            project={project}
+            validation={validationReport}
+            exportOptions={exportOptions}
+            isExporting={isExporting}
+            exportProgress={exportProgress}
+            exportNotice={exportNotice}
+            onChangeOptions={setExportOptions}
+            onExportZip={handleExportZip}
+            onExportXmlOnly={handleExportXmlOnly}
+            onGoImport={() => setActiveTab('import')}
+          />
+        )}
+      </main>
+
+      {/* Mobile Bottom Tab Bar (56px height + safe area, <= 15% aggregate sticky height) */}
+      <nav
+        aria-label="Navigasi bawah mobile"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#12121a]/95 backdrop-blur-md border-t border-[#222232] pb-safe"
+      >
+        <div className="grid grid-cols-4 h-14">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+                  active ? 'text-[#00f2ff]' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span className="text-[11px] font-medium tracking-tight leading-none">
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+    </div>
+  );
+}

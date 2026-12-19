@@ -1,0 +1,20 @@
+{
+  "appId": "com.amcut.rigslicer",
+  "appName": "AM Cut",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#0a0a0f",
+    "captureInput": true
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 800,
+      "backgroundColor": "#0a0a0f"
+    }
+  }
+}
