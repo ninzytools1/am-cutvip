@@ -94,19 +94,19 @@ export const TabImport: React.FC<TabImportProps> = ({
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
       {/* Left column: Upload & Preview */}
-      <section className="lg:col-span-5 bg-[#12121a] border border-[#222232] rounded-2xl p-4 sm:p-5 flex flex-col gap-4">
+      <section className="lg:col-span-5 bg-[#12141A] border border-[#252934] rounded-2xl p-5 flex flex-col gap-5">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-base font-semibold text-slate-100">Sumber Gambar</h2>
+          <h2 className="text-lg font-semibold text-[#F1F5F9]">Sumber Gambar</h2>
           <button
             type="button"
             onClick={onLoadSample}
             disabled={isProcessing}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#191924] hover:bg-[#222233] border border-[#2c2c40] text-xs font-medium text-[#00f2ff] transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#181B23] hover:bg-[#212531] border border-[#2F3545] text-xs font-semibold text-[#F1F5F9] transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
           >
-            <Sparkles className="w-4 h-4 shrink-0" />
-            <span>Muat Karakter Contoh</span>
+            <Sparkles className="w-4 h-4 text-[#E2E8F0] shrink-0" />
+            <span>Muat Contoh</span>
           </button>
         </div>
 
@@ -121,7 +121,7 @@ export const TabImport: React.FC<TabImportProps> = ({
 
         {previewDataUrl ? (
           <div className="flex flex-col gap-3">
-            <div className="checkerboard-bg rounded-xl border border-[#252538] overflow-hidden flex items-center justify-center h-64 sm:h-72 relative p-2">
+            <div className="checkerboard-bg rounded-xl border border-[#252934] overflow-hidden flex items-center justify-center h-64 sm:h-72 relative p-2">
               <img
                 ref={previewImgRef}
                 src={previewDataUrl}
@@ -135,8 +135,8 @@ export const TabImport: React.FC<TabImportProps> = ({
               />
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 font-mono-tabular">
-              <span className="truncate max-w-[200px] text-slate-200 font-sans font-medium">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#9CA3AF] font-mono-tabular">
+              <span className="truncate max-w-[200px] text-[#F1F5F9] font-sans font-semibold">
                 {imageName ?? 'Karakter'}
               </span>
               <div className="flex items-center gap-2">
@@ -149,8 +149,8 @@ export const TabImport: React.FC<TabImportProps> = ({
             </div>
 
             {wasDownscaled && (
-              <div className="flex items-start gap-2.5 p-3 rounded-xl bg-[#ff0055]/10 border border-[#ff0055]/30 text-xs text-rose-200">
-                <AlertTriangle className="w-4 h-4 text-[#ff0055] shrink-0 mt-0.5" />
+              <div className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-950/40 border border-amber-500/30 text-xs text-amber-200">
+                <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
                 <span>
                   Gambar otomatis didownscale ke sisi maks 2048px untuk menjaga kestabilan RAM WebView Android.
                 </span>
@@ -161,9 +161,9 @@ export const TabImport: React.FC<TabImportProps> = ({
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={isProcessing}
-              className="min-h-[44px] w-full py-2.5 px-4 rounded-xl bg-[#191924] hover:bg-[#222233] border border-[#2b2b3d] text-sm font-medium text-slate-200 transition-colors flex items-center justify-center gap-2 cursor-pointer"
+              className="min-h-[44px] w-full py-2.5 px-4 rounded-xl bg-[#181B23] hover:bg-[#212531] border border-[#2F3545] text-sm font-semibold text-[#F1F5F9] transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
-              <Upload className="w-4 h-4" />
+              <Upload className="w-4 h-4 text-[#CBD5E1]" />
               <span>Ganti Gambar dari Galeri</span>
             </button>
           </div>
@@ -171,14 +171,19 @@ export const TabImport: React.FC<TabImportProps> = ({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="min-h-[220px] rounded-xl border border-dashed border-[#2f2f45] hover:border-[#00f2ff]/60 bg-[#0d0d14] transition-colors p-6 flex flex-col items-center justify-center text-center gap-3 cursor-pointer"
+            className="min-h-[248px] rounded-xl border border-dashed border-[#343A4A] hover:border-[#E2E8F0] bg-[#0D0F14] transition-colors p-6 flex flex-col items-center justify-center text-center gap-3.5 cursor-pointer"
           >
-            <div className="w-12 h-12 rounded-xl bg-[#161622] border border-[#26263a] flex items-center justify-center text-[#00f2ff]">
-              <Upload className="w-6 h-6" />
-            </div>
+            <img
+              src="/assets/aistudio/file_00000000fd488211b7840461f118c831_ea15bcf5.png"
+              alt="AM Cut Studio"
+              className="w-16 h-16 rounded-2xl border border-[#323846] object-cover shadow-lg"
+            />
             <div>
-              <p className="text-sm font-medium text-slate-100">Pilih Ilustrasi PNG / JPG / WebP</p>
-              <p className="text-xs text-slate-400 mt-1">
+              <p className="text-sm font-semibold text-[#F1F5F9] flex items-center justify-center gap-1.5">
+                <Upload className="w-4 h-4 text-[#CBD5E1]" />
+                <span>Pilih Ilustrasi PNG / JPG / WebP</span>
+              </p>
+              <p className="text-xs text-[#9CA3AF] mt-1">
                 100% diproses lokal di perangkat · Maks sisi otomatis 2048px
               </p>
             </div>
@@ -186,13 +191,13 @@ export const TabImport: React.FC<TabImportProps> = ({
         )}
 
         {/* Background removal section */}
-        <div className="pt-3 border-t border-[#20202e] flex flex-col gap-3">
+        <div className="pt-4 border-t border-[#1E222D] flex flex-col gap-3 mt-auto">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <Eraser className="w-4 h-4 text-[#00f2ff] shrink-0" />
+              <Eraser className="w-4 h-4 text-[#E2E8F0] shrink-0" />
               <div>
-                <p className="text-sm font-medium text-slate-100">Hapus Background Otomatis</p>
-                <p className="text-xs text-slate-400">Flood-fill tepi gambar berdasarkan toleransi warna</p>
+                <p className="text-sm font-semibold text-[#F1F5F9]">Hapus Background Otomatis</p>
+                <p className="text-xs text-[#9CA3AF]">Flood-fill tepi gambar berdasarkan toleransi warna</p>
               </div>
             </div>
             <button
@@ -202,18 +207,18 @@ export const TabImport: React.FC<TabImportProps> = ({
               aria-label="Toggle hapus background otomatis"
               onClick={() => onToggleRemoveBg(!removeBgEnabled)}
               disabled={!previewDataUrl || isProcessing}
-              className={`min-h-[44px] min-w-[56px] px-2 flex items-center justify-center rounded-xl transition-colors cursor-pointer disabled:opacity-40 ${
-                removeBgEnabled ? 'text-[#00f2ff]' : 'text-slate-400'
-              }`}
+              className="min-h-[44px] min-w-[56px] px-2 flex items-center justify-center rounded-xl transition-colors cursor-pointer disabled:opacity-40"
             >
               <span
-                className={`w-11 h-6 rounded-full p-0.5 transition-colors flex items-center ${
-                  removeBgEnabled ? 'bg-[#00f2ff]' : 'bg-[#262638]'
+                className={`w-11 h-6 rounded-full p-0.5 transition-colors flex items-center border ${
+                  removeBgEnabled
+                    ? 'bg-[#E2E8F0] border-[#FFFFFF]'
+                    : 'bg-[#181B23] border-[#2F3545]'
                 }`}
               >
                 <span
-                  className={`w-5 h-5 rounded-full bg-[#0a0a0f] transition-transform ${
-                    removeBgEnabled ? 'translate-x-5' : 'translate-x-0'
+                  className={`w-5 h-5 rounded-full shadow-xs transition-transform ${
+                    removeBgEnabled ? 'translate-x-5 bg-[#090A0D]' : 'translate-x-0 bg-[#9CA3AF]'
                   }`}
                 />
               </span>
@@ -221,12 +226,12 @@ export const TabImport: React.FC<TabImportProps> = ({
           </div>
 
           {removeBgEnabled && (
-            <div className="flex flex-col gap-2.5">
+            <div className="flex flex-col gap-2.5 pt-1">
               <div className="flex items-center justify-between text-xs">
-                <label htmlFor="bg-tolerance-slider" className="text-slate-300">
+                <label htmlFor="bg-tolerance-slider" className="text-[#CBD5E1] font-medium">
                   Toleransi Warna (Aman Garis Karakter)
                 </label>
-                <span className="font-mono-tabular text-[#00f2ff]">{bgTolerance}</span>
+                <span className="font-mono-tabular font-semibold text-white">{bgTolerance}</span>
               </div>
               <input
                 id="bg-tolerance-slider"
@@ -239,13 +244,13 @@ export const TabImport: React.FC<TabImportProps> = ({
                 disabled={!previewDataUrl || isProcessing}
                 className="am-slider w-full"
               />
-              <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+              <div className="flex items-center justify-between gap-2 text-xs text-[#9CA3AF]">
                 <span>Ketuk area background di preview bila ada celah tertutup</span>
                 {bgSeedCount > 0 && (
                   <button
                     type="button"
                     onClick={onResetBgSeeds}
-                    className="text-[#ff0055] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                    className="text-rose-400 font-semibold hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     Reset Titik ({bgSeedCount})
                   </button>
@@ -257,10 +262,10 @@ export const TabImport: React.FC<TabImportProps> = ({
       </section>
 
       {/* Right column: Mode & Target Layer Slider */}
-      <section className="lg:col-span-7 bg-[#12121a] border border-[#222232] rounded-2xl p-4 sm:p-5 flex flex-col gap-5">
+      <section className="lg:col-span-7 bg-[#12141A] border border-[#252934] rounded-2xl p-5 flex flex-col gap-5">
         <div>
-          <h2 className="text-base font-semibold text-slate-100">Mode Pemotongan & Target Layer</h2>
-          <p className="text-xs text-slate-400 mt-1">
+          <h2 className="text-lg font-semibold text-[#F1F5F9]">Mode Pemotongan &amp; Target Layer</h2>
+          <p className="text-xs text-[#9CA3AF] mt-1">
             Setiap piksel foreground hanya dimiliki 1 layer (0% overlap, 100% utuh).
           </p>
         </div>
@@ -270,18 +275,18 @@ export const TabImport: React.FC<TabImportProps> = ({
           <button
             type="button"
             onClick={() => onChangeMode('rig80')}
-            className={`min-h-[72px] text-left p-4 rounded-xl border transition-colors cursor-pointer flex items-start gap-3 ${
+            className={`min-h-[76px] text-left p-4 rounded-xl border transition-colors cursor-pointer flex items-start gap-3 ${
               mode === 'rig80'
-                ? 'bg-[#00f2ff]/10 border-[#00f2ff] text-slate-100'
-                : 'bg-[#171722] border-[#252536] text-slate-300 hover:border-[#363650]'
+                ? 'bg-[#1A1D26] border-[#E2E8F0] text-white'
+                : 'bg-[#0D0F14] border-[#252934] text-[#9CA3AF] hover:border-[#474F66]'
             }`}
           >
             <UserSquare2
-              className={`w-5 h-5 shrink-0 mt-0.5 ${mode === 'rig80' ? 'text-[#00f2ff]' : 'text-slate-400'}`}
+              className={`w-5 h-5 shrink-0 mt-0.5 ${mode === 'rig80' ? 'text-[#F8FAFC]' : 'text-[#7C8499]'}`}
             />
             <div>
-              <div className="text-sm font-semibold">Mode 1: Rig Karakter 80+ Layer</div>
-              <p className="text-xs text-slate-400 mt-1">
+              <div className="text-sm font-semibold text-[#F1F5F9]">Mode 1: Rig Karakter 80+ Layer</div>
+              <p className="text-xs text-[#9CA3AF] mt-1">
                 Pemetaan anatomi Grup A–G dengan Z-order &amp; Auto-Rebalance hingga {MAX_LAYERS} layer.
               </p>
             </div>
@@ -290,18 +295,18 @@ export const TabImport: React.FC<TabImportProps> = ({
           <button
             type="button"
             onClick={() => onChangeMode('smartGrid')}
-            className={`min-h-[72px] text-left p-4 rounded-xl border transition-colors cursor-pointer flex items-start gap-3 ${
+            className={`min-h-[76px] text-left p-4 rounded-xl border transition-colors cursor-pointer flex items-start gap-3 ${
               mode === 'smartGrid'
-                ? 'bg-[#00f2ff]/10 border-[#00f2ff] text-slate-100'
-                : 'bg-[#171722] border-[#252536] text-slate-300 hover:border-[#363650]'
+                ? 'bg-[#1A1D26] border-[#E2E8F0] text-white'
+                : 'bg-[#0D0F14] border-[#252934] text-[#9CA3AF] hover:border-[#474F66]'
             }`}
           >
             <Grid3X3
-              className={`w-5 h-5 shrink-0 mt-0.5 ${mode === 'smartGrid' ? 'text-[#00f2ff]' : 'text-slate-400'}`}
+              className={`w-5 h-5 shrink-0 mt-0.5 ${mode === 'smartGrid' ? 'text-[#F8FAFC]' : 'text-[#7C8499]'}`}
             />
             <div>
-              <div className="text-sm font-semibold">Mode 2: Smart Partition</div>
-              <p className="text-xs text-slate-400 mt-1">
+              <div className="text-sm font-semibold text-[#F1F5F9]">Mode 2: Smart Partition</div>
+              <p className="text-xs text-[#9CA3AF] mt-1">
                 Grid Rapi, Diagonal Dinamis, atau Voronoi Organik untuk objek/chibi/poster.
               </p>
             </div>
@@ -310,10 +315,10 @@ export const TabImport: React.FC<TabImportProps> = ({
 
         {/* Smart Partition options */}
         {mode === 'smartGrid' && (
-          <div className="p-4 rounded-xl bg-[#0e0e16] border border-[#222232] flex flex-col gap-4">
+          <div className="pt-4 border-t border-[#1E222D] flex flex-col gap-4">
             <div>
-              <span className="text-xs font-medium text-slate-300 block mb-2">Pola Potongan</span>
-              <div className="grid grid-cols-3 gap-2">
+              <span className="text-xs font-semibold text-[#CBD5E1] block mb-2">Pola Potongan</span>
+              <div className="grid grid-cols-3 gap-2 p-1 rounded-xl bg-[#0D0F14] border border-[#252934]">
                 {(
                   [
                     { id: 'grid', label: 'Grid Rapi' },
@@ -325,10 +330,10 @@ export const TabImport: React.FC<TabImportProps> = ({
                     key={pat.id}
                     type="button"
                     onClick={() => onChangeGridPattern(pat.id)}
-                    className={`min-h-[44px] px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                       gridPattern === pat.id
-                        ? 'bg-[#00f2ff] text-[#0a0a0f] font-semibold'
-                        : 'bg-[#191924] text-slate-300 hover:bg-[#222232]'
+                        ? 'bg-[#F1F5F9] text-[#090A0D]'
+                        : 'text-[#9CA3AF] hover:text-white'
                     }`}
                   >
                     {pat.label}
@@ -338,17 +343,17 @@ export const TabImport: React.FC<TabImportProps> = ({
             </div>
 
             <div>
-              <span className="text-xs font-medium text-slate-300 block mb-2">Preset Cepat (Terkunci ≥ 41)</span>
+              <span className="text-xs font-semibold text-[#CBD5E1] block mb-2">Preset Cepat (Terkunci ≥ 41)</span>
               <div className="grid grid-cols-4 gap-2">
                 {GRID_PRESETS.map((preset) => (
                   <button
                     key={preset.count}
                     type="button"
                     onClick={() => onChangeTargetCount(preset.count)}
-                    className={`min-h-[44px] px-2 py-2 rounded-lg text-xs font-mono-tabular transition-colors cursor-pointer ${
+                    className={`min-h-[42px] px-2 py-2 rounded-lg text-xs font-mono-tabular transition-colors cursor-pointer border ${
                       targetCount === preset.count
-                        ? 'bg-[#00f2ff]/20 border border-[#00f2ff] text-[#00f2ff] font-semibold'
-                        : 'bg-[#191924] border border-[#252536] text-slate-300 hover:border-[#363650]'
+                        ? 'bg-[#1E222D] border-[#E2E8F0] text-white font-semibold'
+                        : 'bg-[#0D0F14] border-[#252934] text-[#9CA3AF] hover:border-[#474F66]'
                     }`}
                   >
                     {preset.label} · {preset.count}
@@ -360,17 +365,17 @@ export const TabImport: React.FC<TabImportProps> = ({
         )}
 
         {/* Target layer slider 41 - 160 (default 80, supports 120+) */}
-        <div className="p-4 rounded-xl bg-[#0e0e16] border border-[#222232] flex flex-col gap-3">
+        <div className="pt-4 border-t border-[#1E222D] flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Sliders className="w-4 h-4 text-[#00f2ff]" />
-              <label htmlFor="target-layer-slider" className="text-sm font-medium text-slate-100">
+              <Sliders className="w-4 h-4 text-[#E2E8F0]" />
+              <label htmlFor="target-layer-slider" className="text-sm font-semibold text-[#F1F5F9]">
                 Jumlah Target Layer
               </label>
             </div>
             <div className="flex items-baseline gap-2 font-mono-tabular">
-              <span className="text-2xl font-bold text-[#00f2ff]">{targetCount}</span>
-              <span className="text-xs text-slate-400">
+              <span className="font-display text-2xl font-bold text-white">{targetCount}</span>
+              <span className="text-xs text-[#9CA3AF]">
                 layer ({MIN_LAYERS}–{MAX_LAYERS})
               </span>
             </div>
@@ -388,29 +393,29 @@ export const TabImport: React.FC<TabImportProps> = ({
             className="am-slider w-full"
           />
 
-          <div className="flex items-center justify-between text-xs text-slate-400 font-mono-tabular">
+          <div className="flex items-center justify-between text-xs text-[#9CA3AF] font-mono-tabular">
             <span>Min: {MIN_LAYERS}</span>
             <button
               type="button"
               onClick={() => onChangeTargetCount(80)}
-              className="text-[#00f2ff] hover:underline cursor-pointer py-1 px-2"
+              className="text-[#E2E8F0] font-semibold hover:underline cursor-pointer py-1 px-2"
             >
               Default: 80
             </button>
             <span>Maks: {MAX_LAYERS}</span>
           </div>
 
-          <div className="grid grid-cols-5 gap-1.5 pt-1">
+          <div className="grid grid-cols-5 gap-2 pt-1">
             {QUICK_LAYER_TARGETS.map((presetCount) => (
               <button
                 key={presetCount}
                 type="button"
                 disabled={isProcessing}
                 onClick={() => onChangeTargetCount(presetCount)}
-                className={`min-h-[38px] px-2 py-1.5 rounded-lg text-xs font-mono-tabular transition-colors cursor-pointer ${
+                className={`min-h-[40px] px-2 py-1.5 rounded-lg text-xs font-mono-tabular transition-colors cursor-pointer border ${
                   targetCount === presetCount
-                    ? 'bg-[#00f2ff] text-[#0a0a0f] font-semibold'
-                    : 'bg-[#171722] border border-[#252536] text-slate-300 hover:border-[#3b3b54]'
+                    ? 'bg-[#F1F5F9] border-[#F1F5F9] text-[#090A0D] font-bold'
+                    : 'bg-[#0D0F14] border-[#252934] text-[#CBD5E1] hover:border-[#474F66]'
                 }`}
               >
                 {presetCount}
@@ -422,9 +427,9 @@ export const TabImport: React.FC<TabImportProps> = ({
         {errorMsg && (
           <div
             role="alert"
-            className="p-3 rounded-xl bg-[#ff0055]/15 border border-[#ff0055]/50 text-xs text-rose-200 flex items-start gap-2"
+            className="p-3 rounded-xl bg-rose-950/40 border border-rose-500/35 text-xs text-rose-200 flex items-start gap-2"
           >
-            <AlertTriangle className="w-4 h-4 text-[#ff0055] shrink-0 mt-0.5" />
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
             <span>{errorMsg}</span>
           </div>
         )}
@@ -433,12 +438,12 @@ export const TabImport: React.FC<TabImportProps> = ({
         {isProcessing && (
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-200">{progressText}</span>
-              <span className="font-mono-tabular text-[#00f2ff]">{progressPct}%</span>
+              <span className="text-[#F1F5F9] font-medium">{progressText}</span>
+              <span className="font-mono-tabular font-semibold text-white">{progressPct}%</span>
             </div>
-            <div className="h-2 w-full rounded-full bg-[#1a1a28] overflow-hidden">
+            <div className="h-2 w-full rounded-full bg-[#1E222D] overflow-hidden">
               <div
-                className="h-full bg-[#00f2ff] transition-all duration-150"
+                className="h-full bg-gradient-to-r from-[#CBD5E1] to-[#FFFFFF] transition-all duration-150"
                 style={{ width: `${progressPct}%` }}
               />
             </div>
@@ -449,7 +454,7 @@ export const TabImport: React.FC<TabImportProps> = ({
           type="button"
           onClick={onRunSlice}
           disabled={!previewDataUrl || isProcessing}
-          className="min-h-[48px] w-full py-3 px-5 rounded-xl bg-[#00f2ff] hover:bg-[#33f5ff] active:scale-[0.99] text-[#0a0a0f] font-semibold text-sm transition-all flex items-center justify-center gap-2 cursor-pointer disabled:bg-[#191924] disabled:text-slate-500 disabled:border disabled:border-[#27273a] disabled:cursor-not-allowed mt-auto"
+          className="min-h-[48px] w-full py-3 px-5 rounded-xl bg-gradient-to-b from-[#F8FAFC] to-[#CBD5E1] hover:from-[#FFFFFF] hover:to-[#E2E8F0] active:scale-[0.99] text-[#090A0D] font-bold text-sm transition-all flex items-center justify-center gap-2 cursor-pointer disabled:from-[#181B23] disabled:to-[#181B23] disabled:text-[#5B6275] disabled:border disabled:border-[#252934] disabled:cursor-not-allowed mt-auto shadow-md"
         >
           <Scissors className="w-4 h-4" />
           <span>{isProcessing ? 'Memproses Pemotongan...' : `Potong Gambar (${targetCount} Layer)`}</span>

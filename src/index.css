@@ -3,68 +3,79 @@
 @layer base {
   :root {
     color-scheme: dark;
-    --bg-canvas: #0a0a0f;
-    --bg-panel: #12121a;
-    --bg-elevated: #191924;
-    --accent-cyan: #00f2ff;
-    --accent-magenta: #ff0055;
+    --bg-canvas: #090A0D;
+    --bg-surface: #12141A;
+    --bg-subtle: #181B23;
+    --border-hairline: #252934;
+    --ink-primary: #F1F5F9;
+    --ink-muted: #9CA3AF;
+    --accent-primary: #F1F5F9;
+    --accent-hover: #FFFFFF;
   }
 
   html,
   body {
-    background-color: #0a0a0f;
-    color: #e8ecf4;
-    font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
+    background-color: #090A0D;
+    color: #F1F5F9;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     overscroll-behavior-y: contain;
     -webkit-tap-highlight-color: transparent;
   }
 
   h1, h2, h3, .font-display {
-    font-family: 'Outfit', system-ui, sans-serif;
+    font-family: 'Bricolage Grotesque', system-ui, sans-serif;
   }
 
   .font-mono-tabular {
     font-family: 'JetBrains Mono', ui-monospace, monospace;
     font-variant-numeric: tabular-nums;
   }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible {
+    outline: 2px solid #E2E8F0;
+    outline-offset: 2px;
+  }
 }
 
-/* Custom sleek dark scrollbar */
+/* Sleek obsidian studio scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #0a0a0f;
+  background: #090A0D;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #262636;
+  background: #2C313F;
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #383850;
+  background: #474F66;
 }
 
-/* Transparency checkerboard for canvas preview */
+/* Balanced obsidian-slate studio stage checkerboard */
 .checkerboard-bg {
-  background-color: #0d0d14;
+  background-color: #141720;
   background-image:
-    linear-gradient(45deg, #161622 25%, transparent 25%),
-    linear-gradient(-45deg, #161622 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #161622 75%),
-    linear-gradient(-45deg, transparent 75%, #161622 75%);
+    linear-gradient(45deg, #1D212D 25%, transparent 25%),
+    linear-gradient(-45deg, #1D212D 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #1D212D 75%),
+    linear-gradient(-45deg, transparent 75%, #1D212D 75%);
   background-size: 16px 16px;
   background-position: 0 0, 0 8px, 8px -8px, -8px 0;
 }
 
-/* Range slider styling */
+/* Brushed chrome range slider */
 input[type='range'].am-slider {
   -webkit-appearance: none;
   appearance: none;
-  background: #1d1d2b;
+  background: #252934;
   height: 6px;
   border-radius: 999px;
   outline: none;
@@ -76,19 +87,25 @@ input[type='range'].am-slider::-webkit-slider-thumb {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: #00f2ff;
-  border: 2px solid #0a0a0f;
+  background: linear-gradient(135deg, #FFFFFF 0%, #CBD5E1 100%);
+  border: 2px solid #090A0D;
   cursor: pointer;
-  box-shadow: 0 0 10px rgba(0, 242, 255, 0.35);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+  transition: transform 0.12s ease;
+}
+
+input[type='range'].am-slider::-webkit-slider-thumb:active {
+  transform: scale(1.08);
 }
 
 input[type='range'].am-slider::-moz-range-thumb {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: #00f2ff;
-  border: 2px solid #0a0a0f;
+  background: linear-gradient(135deg, #FFFFFF 0%, #CBD5E1 100%);
+  border: 2px solid #090A0D;
   cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
 }
 
 .pb-safe {

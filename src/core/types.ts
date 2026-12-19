@@ -60,12 +60,17 @@ export interface ValidationReport {
   perLayerIssues: Record<number, LayerIssue[]>;
 }
 
+export type AnimationPreset = 'idle' | 'blink' | 'wind' | 'bounce';
+
+export type XmlAnimationPreset = 'none' | AnimationPreset;
+
 export interface ExportOptions {
   groupByNull: boolean;
   fullCanvasPng: boolean;
   guideVectorPlaceholder: boolean;
   splitExportByGroup: boolean;
   includeIdleAnimation: boolean;
+  animationPreset?: XmlAnimationPreset;
   fps: number;
   durationMs: number;
 }

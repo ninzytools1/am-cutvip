@@ -8,13 +8,13 @@
   },
   "android": {
     "allowMixedContent": false,
-    "backgroundColor": "#0a0a0f",
+    "backgroundColor": "#090a0d",
     "captureInput": true
   },
   "plugins": {
     "SplashScreen": {
       "launchShowDuration": 800,
-      "backgroundColor": "#0a0a0f"
+      "backgroundColor": "#090a0d"
     }
   }
 }

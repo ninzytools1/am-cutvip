@@ -13,6 +13,13 @@ import {
   splitLayerById,
 } from './slicer';
 import { computeExplodedLayout } from './explodedLayout';
+import {
+  computeRigAnimationFrame,
+  evaluateBlinkScaleY,
+  isEyeAnimatedLayer,
+  isGroundedFootLayer,
+  resolveXmlAnimationPreset,
+} from './rigAnimator';
 import { validateLayers, validateXML } from './validator';
 import { escapeXml, generateAlightMotionXML, generateGroupSplitXMLs } from './xmlExporter';
 import { saveBlobCrossPlatform } from './zipStreamingExporter';
@@ -286,7 +293,7 @@ test('validator blocks export on empty layer, duplicate name, missing pixel, or 
   assert.equal(badXml.valid, false);
 });
 
-test('XML escaping, Alight Motion shape fillType="media", and center-relative offset math are exact', async () => {
+test('XML escaping, universal Alight Motion shape fillType="color", and zero fake URIs are exact', async () => {
   assert.equal(escapeXml('A&B <"test">\x01'), 'A&amp;B &lt;&quot;test&quot;&gt;');
   assert.equal(sanitizeAsciiName('01 Ahoge Helai Atas!@#'), '01_Ahoge_Helai_Atas___');
 
@@ -302,20 +309,22 @@ test('XML escaping, Alight Motion shape fillType="media", and center-relative of
   const xml = generateAlightMotionXML(project, {
     groupByNull: true,
     fullCanvasPng: false,
-    guideVectorPlaceholder: false,
+    guideVectorPlaceholder: true,
     splitExportByGroup: false,
     includeIdleAnimation: false,
     fps: 60,
     durationMs: 5000,
   });
 
-  // Ensure every layer has a top-level <media> declaration & <shape s=".rect" fillType="media" fillImage="...">
-  assert.ok(xml.includes('fillType="media"'));
+  assert.ok(xml.includes('fillType="color"'));
   assert.ok(xml.includes('s=".rect"'));
   assert.ok(xml.includes('name="size" type="vec2"'));
+  assert.ok(xml.includes('amver="594"'));
+  assert.ok(xml.includes('<fillColor value="#44'));
+  assert.ok(!xml.includes('<pivot '));
+  assert.ok(!xml.includes('content://media/external/images/media/'));
   for (const layer of project.layers) {
-    assert.ok(xml.includes(`fillImage="slices/${layer.name}.png"`), `Missing fillImage ref for ${layer.name}`);
-    assert.ok(xml.includes(`uri="slices/${layer.name}.png"`), `Missing media uri ref for ${layer.name}`);
+    assert.ok(xml.includes(`label="${layer.name}"`), `Missing label for ${layer.name}`);
   }
   assert.ok(xml.startsWith('<?xml version="1.0" encoding="utf-8"?>'));
 });
@@ -442,7 +451,7 @@ test('generateGroupSplitXMLs produces 7 lightweight per-group XMLs and includeId
   for (const item of splitXmls) {
     assert.ok(item.filename.startsWith('xml_grup/Grup_'));
     assert.equal(validateXML(item.xml).valid, true, `Invalid XML in ${item.filename}`);
-    assert.ok(item.xml.includes('fillType="media"'));
+    assert.ok(item.xml.includes('fillType="color"'));
   }
 });
 
@@ -469,6 +478,114 @@ test('computeExplodedLayout keeps exact coordinates at 0% (Jadi Satu) and expand
   assert.equal(exploded.placements.length, 80);
   assert.ok(exploded.bounds.width > w);
   assert.ok(exploded.bounds.height > h);
+});
+
+test('computeRigAnimationFrame guarantees zero duplicate IDs, rigid head lock, eye-only blink, and grounded feet', async () => {
+  const w = 160;
+  const h = 240;
+  const rgba = createSyntheticCharacter(w, h, false);
+  const project = await sliceImageIntoLayers(rgba, w, h, {
+    mode: 'rig80',
+    targetCount: 80,
+    gridPattern: 'grid',
+  });
+
+  // Intentionally pass a duplicated layer entry + one hidden layer to verify deduplication & visibility guards
+  const hiddenId = project.layers[project.layers.length - 1].id;
+  const tamperedProject = {
+    ...project,
+    layers: [
+      ...project.layers.map((l) => (l.id === hiddenId ? { ...l, visible: false } : l)),
+      project.layers[0],
+    ],
+  };
+
+  // Evaluate at blink midpoint (t = 1800ms of 3600ms => phase = 0.5)
+  assert.ok(evaluateBlinkScaleY(0.5) <= 0.1);
+  assert.equal(evaluateBlinkScaleY(0.1), 1);
+
+  const blinkFrame = computeRigAnimationFrame(tamperedProject, 'blink', 1800, 3600, 1.0);
+  assert.equal(blinkFrame.length, 79); // 80 - 1 hidden, duplicate stripped!
+  const seenIds = new Set(blinkFrame.map((f) => f.layer.id));
+  assert.equal(seenIds.size, 79);
+  assert.equal(seenIds.has(hiddenId), false);
+
+  // Verify ALL Group C & D head/face parts share exact rigid skull rotationDeg and rigid pivot offsets
+  const headParts = blinkFrame.filter((f) => f.layer.group === 'C' || f.layer.group === 'D');
+  assert.ok(headParts.length > 0);
+  const refHead = headParts[0];
+  for (const hp of headParts) {
+    assert.equal(hp.rotationDeg, refHead.rotationDeg);
+    assert.ok(Math.abs(hp.dy - refHead.dy) < 1.5, 'Head parts must translate coherently with skull');
+    if (isEyeAnimatedLayer(hp.layer)) {
+      assert.ok(hp.scaleY <= 0.12, `Expected eye ${hp.layer.name} to blink, got ${hp.scaleY}`);
+    } else {
+      assert.equal(hp.scaleY, 1, `Non-eye head part ${hp.layer.name} must not scaleY during blink`);
+    }
+  }
+
+  // Verify grounded feet stay planted (dy === 0) across idle, wind, and bounce
+  for (const preset of ['idle', 'wind', 'bounce'] as const) {
+    const frame = computeRigAnimationFrame(project, preset, 900, 3600, 1.2);
+    assert.equal(frame.length, 80);
+    const feet = frame.filter((f) => isGroundedFootLayer(f.layer));
+    assert.ok(feet.length > 0);
+    for (const foot of feet) {
+      assert.equal(foot.dy, 0, `Shoe ${foot.layer.name} lifted off floor in preset ${preset}`);
+    }
+  }
+});
+
+test('all 5 XML animation presets (none, idle, blink, wind, bounce) emit valid AM XML passing full validation', async () => {
+  const w = 160;
+  const h = 240;
+  const rgba = createSyntheticCharacter(w, h, false);
+  const project = await sliceImageIntoLayers(rgba, w, h, {
+    mode: 'rig80',
+    targetCount: 80,
+    gridPattern: 'grid',
+  });
+
+  assert.equal(resolveXmlAnimationPreset({ includeIdleAnimation: false }), 'none');
+  assert.equal(resolveXmlAnimationPreset({ includeIdleAnimation: true }), 'idle');
+  assert.equal(resolveXmlAnimationPreset({ includeIdleAnimation: true, animationPreset: 'wind' }), 'wind');
+
+  for (const preset of ['none', 'idle', 'blink', 'wind', 'bounce'] as const) {
+    const xml = generateAlightMotionXML(project, {
+      groupByNull: true,
+      fullCanvasPng: false,
+      guideVectorPlaceholder: false,
+      splitExportByGroup: false,
+      includeIdleAnimation: preset !== 'none',
+      animationPreset: preset,
+      fps: 60,
+      durationMs: 5000,
+    });
+
+    const report = validateLayers(project, xml);
+    assert.equal(report.xmlValidOk, true, `XML invalid for preset ${preset}: ${report.xmlErrorMessage}`);
+    assert.equal(report.allPassed, true, `Validation failed for preset ${preset}`);
+
+    if (preset === 'none') {
+      assert.equal(xml.includes('<kf '), false, 'Static preset none must not contain keyframes');
+    } else {
+      assert.equal(xml.includes('<kf '), true, `Preset ${preset} must emit keyframes`);
+    }
+
+    if (preset === 'blink') {
+      assert.equal(
+        xml.includes('v="1.000000,0.080000"'),
+        true,
+        'Blink preset must emit 0.08 eye-close scaleY keyframe'
+      );
+    } else {
+      assert.equal(
+        xml.includes('v="1.000000,0.080000"'),
+        false,
+        `Preset ${preset} must not emit blink keyframe`
+      );
+    }
+  }
 });
 
 

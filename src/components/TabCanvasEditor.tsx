@@ -360,32 +360,32 @@ export const TabCanvasEditor: React.FC<TabCanvasEditorProps> = ({
 
   if (!project) {
     return (
-      <div className="bg-[#12121a] border border-[#222232] rounded-2xl p-8 text-center flex flex-col items-center justify-center gap-4 min-h-[360px]">
-        <p className="text-sm text-slate-300">Belum ada hasil pemotongan layer untuk ditampilkan.</p>
+      <div className="bg-[#12141A] border border-[#252934] rounded-2xl p-8 text-center flex flex-col items-center justify-center gap-4 min-h-[360px]">
+        <p className="text-sm text-[#9CA3AF]">Belum ada hasil pemotongan layer untuk ditampilkan.</p>
         <button
           type="button"
           onClick={onGoImport}
-          className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#00f2ff] text-[#0a0a0f] text-sm font-semibold cursor-pointer"
+          className="min-h-[44px] px-5 py-2.5 rounded-xl bg-gradient-to-b from-[#F8FAFC] to-[#CBD5E1] hover:from-[#FFFFFF] hover:to-[#E2E8F0] text-[#090A0D] text-sm font-bold cursor-pointer transition-colors"
         >
-          Buka Tab Import & Mode
+          Buka Tab Import &amp; Mode
         </button>
       </div>
     );
   }
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
       {/* Main Canvas Viewport */}
-      <div className="lg:col-span-8 bg-[#12121a] border border-[#222232] rounded-2xl overflow-hidden flex flex-col">
+      <div className="lg:col-span-8 bg-[#12141A] border border-[#252934] rounded-2xl overflow-hidden flex flex-col">
         {/* Group Filter Bar */}
-        <div className="p-2.5 border-b border-[#20202e] flex items-center gap-1.5 overflow-x-auto lg:flex-wrap">
+        <div className="p-3 border-b border-[#1E222D] flex items-center gap-1.5 overflow-x-auto lg:flex-wrap bg-[#0D0F14]">
           <button
             type="button"
             onClick={() => setGroupFilter('ALL')}
-            className={`min-h-[40px] px-2.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+            className={`min-h-[40px] px-3 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
               groupFilter === 'ALL'
-                ? 'bg-[#00f2ff] text-[#0a0a0f] font-semibold'
-                : 'bg-[#191924] text-slate-300 hover:bg-[#232333]'
+                ? 'bg-[#F1F5F9] text-[#090A0D]'
+                : 'bg-[#181B23] border border-[#252934] text-[#CBD5E1] hover:border-[#474F66]'
             }`}
           >
             Semua ({project.layers.length})
@@ -398,10 +398,10 @@ export const TabCanvasEditor: React.FC<TabCanvasEditorProps> = ({
                 key={g}
                 type="button"
                 onClick={() => setGroupFilter(g)}
-                className={`min-h-[40px] px-2.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                className={`min-h-[40px] px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors border ${
                   groupFilter === g
-                    ? 'bg-[#00f2ff]/20 border border-[#00f2ff] text-[#00f2ff]'
-                    : 'bg-[#191924] text-slate-300 hover:bg-[#232333]'
+                    ? 'bg-[#1E222D] border-[#E2E8F0] text-white font-semibold'
+                    : 'bg-[#181B23] border-[#252934] text-[#9CA3AF] hover:border-[#474F66]'
                 }`}
               >
                 {GROUPS[g].shortTitle} ({count})
@@ -410,7 +410,7 @@ export const TabCanvasEditor: React.FC<TabCanvasEditorProps> = ({
           })}
         </div>
 
-        {/* Canvas surface */}
+        {/* High-contrast studio stage for transparent character slicing */}
         <div className="relative checkerboard-bg h-[420px] sm:h-[500px] lg:h-[560px] touch-none select-none">
           <canvas
             ref={canvasRef}
@@ -432,7 +432,7 @@ export const TabCanvasEditor: React.FC<TabCanvasEditorProps> = ({
               type="button"
               aria-label="Perbesar kanvas"
               onClick={() => setZoom((z) => Math.min(6, z * 1.25))}
-              className="w-11 h-11 rounded-xl bg-[#12121a]/90 border border-[#2a2a3e] text-slate-100 flex items-center justify-center hover:border-[#00f2ff] cursor-pointer"
+              className="w-11 h-11 rounded-xl bg-[#12141A]/95 border border-[#2F3545] shadow-md text-[#F1F5F9] flex items-center justify-center hover:border-[#E2E8F0] hover:text-white cursor-pointer transition-colors"
             >
               <ZoomIn className="w-4 h-4" />
             </button>
@@ -440,7 +440,7 @@ export const TabCanvasEditor: React.FC<TabCanvasEditorProps> = ({
               type="button"
               aria-label="Perkecil kanvas"
               onClick={() => setZoom((z) => Math.max(0.4, z / 1.25))}
-              className="w-11 h-11 rounded-xl bg-[#12121a]/90 border border-[#2a2a3e] text-slate-100 flex items-center justify-center hover:border-[#00f2ff] cursor-pointer"
+              className="w-11 h-11 rounded-xl bg-[#12141A]/95 border border-[#2F3545] shadow-md text-[#F1F5F9] flex items-center justify-center hover:border-[#E2E8F0] hover:text-white cursor-pointer transition-colors"
             >
               <ZoomOut className="w-4 h-4" />
             </button>
@@ -451,7 +451,7 @@ export const TabCanvasEditor: React.FC<TabCanvasEditorProps> = ({
                 setZoom(1);
                 setPan({ x: 0, y: 0 });
               }}
-              className="w-11 h-11 rounded-xl bg-[#12121a]/90 border border-[#2a2a3e] text-slate-100 flex items-center justify-center hover:border-[#00f2ff] cursor-pointer"
+              className="w-11 h-11 rounded-xl bg-[#12141A]/95 border border-[#2F3545] shadow-md text-[#F1F5F9] flex items-center justify-center hover:border-[#E2E8F0] hover:text-white cursor-pointer transition-colors"
             >
               <RotateCcw className="w-4 h-4" />
             </button>
@@ -460,7 +460,7 @@ export const TabCanvasEditor: React.FC<TabCanvasEditorProps> = ({
               aria-label="Undo edit terakhir"
               onClick={onUndo}
               disabled={!canUndo}
-              className="w-11 h-11 rounded-xl bg-[#12121a]/90 border border-[#2a2a3e] text-slate-100 flex items-center justify-center hover:border-[#00f2ff] cursor-pointer disabled:opacity-35"
+              className="w-11 h-11 rounded-xl bg-[#12141A]/95 border border-[#2F3545] shadow-md text-[#F1F5F9] flex items-center justify-center hover:border-[#E2E8F0] hover:text-white cursor-pointer disabled:bg-[#12141A]/70 disabled:text-[#5B6275] disabled:hover:border-[#2F3545] disabled:hover:text-[#5B6275] disabled:cursor-not-allowed transition-colors"
             >
               <Undo2 className="w-4 h-4" />
             </button>
@@ -469,14 +469,14 @@ export const TabCanvasEditor: React.FC<TabCanvasEditorProps> = ({
           {/* Bottom-left active layer readout */}
           {activeLayer && (
             <div className="absolute bottom-3 left-3 right-16 pointer-events-none flex items-center">
-              <div className="bg-[#0a0a0f]/90 border border-[#262638] rounded-xl px-3 py-2 text-xs flex items-center gap-2 pointer-events-auto max-w-full overflow-hidden">
+              <div className="bg-[#12141A]/95 border border-[#2F3545] shadow-md rounded-xl px-3 py-2 text-xs flex items-center gap-2 pointer-events-auto max-w-full overflow-hidden">
                 <span
                   className="w-3 h-3 rounded-sm shrink-0"
                   style={{ backgroundColor: activeLayer.color }}
                 />
-                <span className="font-medium text-slate-100 truncate">{activeLayer.name}</span>
-                <span aria-hidden="true" className="text-slate-500">·</span>
-                <span className="font-mono-tabular text-slate-400 shrink-0">
+                <span className="font-semibold text-[#F1F5F9] truncate">{activeLayer.name}</span>
+                <span aria-hidden="true" className="text-[#5B6275]">·</span>
+                <span className="font-mono-tabular text-[#CBD5E1] shrink-0">
                   {activeLayer.pixelCount.toLocaleString('id-ID')} px
                 </span>
               </div>
@@ -486,16 +486,16 @@ export const TabCanvasEditor: React.FC<TabCanvasEditorProps> = ({
       </div>
 
       {/* Tools & Overlay Controls */}
-      <aside className="lg:col-span-4 bg-[#12121a] border border-[#222232] rounded-2xl p-4 flex flex-col gap-4">
+      <aside className="lg:col-span-4 bg-[#12141A] border border-[#252934] rounded-2xl p-5 flex flex-col gap-5">
         <div>
-          <h3 className="text-sm font-semibold text-slate-100">Alat Rapikan Batas</h3>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <h3 className="text-base font-semibold text-[#F1F5F9]">Alat Rapikan Batas</h3>
+          <p className="text-xs text-[#9CA3AF] mt-0.5">
             Pilih layer aktif lalu gunakan Kuas, Lasso, atau Garis Potong.
           </p>
         </div>
 
         {/* 4 Tools */}
-        <div className="grid grid-cols-4 lg:grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2">
           {(
             [
               { id: 'pan', label: 'Geser', icon: Move },
@@ -508,10 +508,10 @@ export const TabCanvasEditor: React.FC<TabCanvasEditorProps> = ({
               key={id}
               type="button"
               onClick={() => setTool(id)}
-              className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-medium flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+              className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer border ${
                 tool === id
-                  ? 'bg-[#00f2ff] text-[#0a0a0f] font-semibold'
-                  : 'bg-[#191924] border border-[#27273a] text-slate-300 hover:border-[#3b3b54]'
+                  ? 'bg-[#F1F5F9] border-[#F1F5F9] text-[#090A0D]'
+                  : 'bg-[#181B23] border-[#252934] text-[#CBD5E1] hover:border-[#474F66]'
               }`}
             >
               <Icon className="w-4 h-4 shrink-0" />
@@ -522,7 +522,7 @@ export const TabCanvasEditor: React.FC<TabCanvasEditorProps> = ({
 
         {/* Active Layer Picker */}
         <div className="flex flex-col gap-1.5">
-          <label htmlFor="active-layer-select" className="text-xs font-medium text-slate-300">
+          <label htmlFor="active-layer-select" className="text-xs font-semibold text-[#CBD5E1]">
             Layer Target Edit
           </label>
           <div className="flex items-center gap-2">
@@ -530,7 +530,7 @@ export const TabCanvasEditor: React.FC<TabCanvasEditorProps> = ({
               id="active-layer-select"
               value={activeLayer?.id ?? ''}
               onChange={(e) => onSelectLayer(Number(e.target.value))}
-              className="min-h-[44px] flex-1 bg-[#0d0d14] border border-[#29293c] rounded-xl px-3 text-xs text-slate-100 focus:outline-none focus:border-[#00f2ff]"
+              className="min-h-[44px] flex-1 bg-[#181B23] border border-[#252934] rounded-xl px-3 text-xs font-medium text-[#F1F5F9] focus:outline-none focus:border-[#E2E8F0]"
             >
               {project.layers.map((l) => (
                 <option key={l.id} value={l.id}>
@@ -543,21 +543,21 @@ export const TabCanvasEditor: React.FC<TabCanvasEditorProps> = ({
                 type="button"
                 aria-label={activeLayer.visible ? 'Sembunyikan layer aktif' : 'Tampilkan layer aktif'}
                 onClick={() => onToggleLayerVisibility(activeLayer.id)}
-                className="min-h-[44px] min-w-[44px] rounded-xl bg-[#191924] border border-[#29293c] flex items-center justify-center text-slate-200 hover:border-[#00f2ff] cursor-pointer"
+                className="min-h-[44px] min-w-[44px] rounded-xl bg-[#181B23] border border-[#252934] flex items-center justify-center text-[#F1F5F9] hover:border-[#E2E8F0] cursor-pointer"
               >
-                {activeLayer.visible ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4 text-slate-500" />}
+                {activeLayer.visible ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4 text-[#7C8499]" />}
               </button>
             )}
           </div>
         </div>
 
         {tool === 'brush' && (
-          <div className="flex flex-col gap-1.5 p-3 rounded-xl bg-[#0e0e16] border border-[#222232]">
+          <div className="flex flex-col gap-1.5 pt-3 border-t border-[#1E222D]">
             <div className="flex items-center justify-between text-xs">
-              <label htmlFor="brush-size-slider" className="text-slate-300">
+              <label htmlFor="brush-size-slider" className="text-[#CBD5E1] font-medium">
                 Ukuran Kuas
               </label>
-              <span className="font-mono-tabular text-[#00f2ff]">{brushRadius} px</span>
+              <span className="font-mono-tabular font-semibold text-white">{brushRadius} px</span>
             </div>
             <input
               id="brush-size-slider"
@@ -573,24 +573,24 @@ export const TabCanvasEditor: React.FC<TabCanvasEditorProps> = ({
         )}
 
         {tool === 'cutline' && (
-          <p className="text-xs text-slate-300 p-3 rounded-xl bg-[#0e0e16] border border-[#222232]">
+          <p className="text-xs text-[#9CA3AF] pt-3 border-t border-[#1E222D]">
             Tarik garis melintasi area layer target untuk membelahnya menjadi bagian _A dan _B.
           </p>
         )}
 
         {/* One-Tap Orphan Pixel Cleaner */}
         {onCleanOrphanPixels && (
-          <div className="pt-3 border-t border-[#20202e] flex flex-col gap-2">
+          <div className="pt-4 border-t border-[#1E222D] flex flex-col gap-2">
             <button
               type="button"
               onClick={onCleanOrphanPixels}
-              className="min-h-[44px] w-full px-3.5 py-2.5 rounded-xl bg-[#191924] hover:bg-[#232334] border border-[#2d2d44] hover:border-[#00f2ff] text-xs font-semibold text-slate-100 flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="min-h-[44px] w-full px-3.5 py-2.5 rounded-xl bg-[#181B23] hover:bg-[#212531] border border-[#2F3545] text-xs font-semibold text-[#F1F5F9] flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
-              <Sparkles className="w-4 h-4 text-[#00f2ff]" />
+              <Sparkles className="w-4 h-4 text-[#E2E8F0]" />
               <span>Bersihkan Debu Piksel (1–5px)</span>
             </button>
             {orphanNotice && (
-              <p role="status" className="text-[11px] text-[#00f2ff] bg-[#00f2ff]/10 border border-[#00f2ff]/30 rounded-lg px-2.5 py-1.5">
+              <p role="status" className="text-xs text-[#F1F5F9] bg-[#181B23] border border-[#343A4A] rounded-lg px-3 py-2">
                 {orphanNotice}
               </p>
             )}
@@ -598,14 +598,14 @@ export const TabCanvasEditor: React.FC<TabCanvasEditorProps> = ({
         )}
 
         {/* Overlay controls */}
-        <div className="pt-3 border-t border-[#20202e] flex flex-col gap-3">
+        <div className="pt-4 border-t border-[#1E222D] flex flex-col gap-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-300">Overlay Warna Mask</span>
+            <span className="text-xs font-medium text-[#CBD5E1]">Overlay Warna Mask</span>
             <button
               type="button"
               onClick={() => setShowOverlay((v) => !v)}
-              className={`min-h-[38px] px-3 rounded-lg text-xs font-medium cursor-pointer ${
-                showOverlay ? 'bg-[#00f2ff]/15 text-[#00f2ff]' : 'bg-[#191924] text-slate-400'
+              className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                showOverlay ? 'bg-[#F1F5F9] text-[#090A0D]' : 'bg-[#181B23] text-[#9CA3AF] border border-[#252934]'
               }`}
             >
               {showOverlay ? 'Aktif' : 'Nonaktif'}
@@ -613,12 +613,12 @@ export const TabCanvasEditor: React.FC<TabCanvasEditorProps> = ({
           </div>
 
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-300">Garis Batas Potong</span>
+            <span className="text-xs font-medium text-[#CBD5E1]">Garis Batas Potong</span>
             <button
               type="button"
               onClick={() => setShowCutLines((v) => !v)}
-              className={`min-h-[38px] px-3 rounded-lg text-xs font-medium cursor-pointer ${
-                showCutLines ? 'bg-[#00f2ff]/15 text-[#00f2ff]' : 'bg-[#191924] text-slate-400'
+              className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                showCutLines ? 'bg-[#F1F5F9] text-[#090A0D]' : 'bg-[#181B23] text-[#9CA3AF] border border-[#252934]'
               }`}
             >
               {showCutLines ? 'Aktif' : 'Nonaktif'}
@@ -626,24 +626,24 @@ export const TabCanvasEditor: React.FC<TabCanvasEditorProps> = ({
           </div>
 
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-300">Label Nomor (Per Grup)</span>
+            <span className="text-xs font-medium text-[#CBD5E1]">Label Nomor (Per Grup)</span>
             <button
               type="button"
               onClick={() => setShowLabels((v) => !v)}
-              className={`min-h-[38px] px-3 rounded-lg text-xs font-medium cursor-pointer ${
-                showLabels ? 'bg-[#00f2ff]/15 text-[#00f2ff]' : 'bg-[#191924] text-slate-400'
+              className={`min-h-[38px] px-3 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                showLabels ? 'bg-[#F1F5F9] text-[#090A0D]' : 'bg-[#181B23] text-[#9CA3AF] border border-[#252934]'
               }`}
             >
               {showLabels ? 'Aktif' : 'Nonaktif'}
             </button>
           </div>
 
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-1.5 pt-1">
             <div className="flex items-center justify-between text-xs">
-              <label htmlFor="mask-opacity-slider" className="text-slate-300">
+              <label htmlFor="mask-opacity-slider" className="text-[#CBD5E1] font-medium">
                 Opasitas Mask
               </label>
-              <span className="font-mono-tabular text-slate-200">{Math.round(maskAlpha * 100)}%</span>
+              <span className="font-mono-tabular font-semibold text-white">{Math.round(maskAlpha * 100)}%</span>
             </div>
             <input
               id="mask-opacity-slider"

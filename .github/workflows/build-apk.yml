@@ -41,13 +41,13 @@ jobs:
           npm install --legacy-peer-deps --no-audit --no-fund
           npm run build
 
-      - name: Setup Capacitor Android
+      - name: Setup Capacitor Android & AMCUT Icon
         run: |
           npm install --no-save --legacy-peer-deps --no-audit --no-fund @capacitor/cli@^7 @capacitor/android@^7
           if [ ! -d "android" ]; then
             npx cap add android
           fi
-          mkdir -p android/app/src/main/res/xml
+          mkdir -p android/app/src/main/res/xml android/app/src/main/res/values
           cat <<'EOF' > android/app/src/main/res/xml/file_paths.xml
           <?xml version="1.0" encoding="utf-8"?>
           <paths xmlns:android="http://schemas.android.com/apk/res/android">
@@ -58,6 +58,45 @@ jobs:
               <external-path name="my_images" path="." />
           </paths>
           EOF
+          cat <<'EOF' > android/app/src/main/res/values/ic_launcher_background.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#090A0D</color>
+          </resources>
+          EOF
+          python3 - <<'PY'
+          import os, subprocess, sys
+          src_path = "public/assets/aistudio/file_00000000fd488211b7840461f118c831_ea15bcf5.png"
+          if not os.path.exists(src_path):
+              print("Logo file missing:", src_path)
+              sys.exit(0)
+          try:
+              from PIL import Image
+          except ImportError:
+              subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "pillow"])
+              from PIL import Image
+          img = Image.open(src_path).convert("RGBA")
+          res_dir = "android/app/src/main/res"
+          densities = {
+              "mipmap-mdpi": (48, 108),
+              "mipmap-hdpi": (72, 162),
+              "mipmap-xhdpi": (96, 216),
+              "mipmap-xxhdpi": (144, 324),
+              "mipmap-xxxhdpi": (192, 432),
+          }
+          for folder, (icon_px, fg_px) in densities.items():
+              out_dir = os.path.join(res_dir, folder)
+              os.makedirs(out_dir, exist_ok=True)
+              sq = img.resize((icon_px, icon_px), Image.Resampling.LANCZOS)
+              sq.save(os.path.join(out_dir, "ic_launcher.png"))
+              sq.save(os.path.join(out_dir, "ic_launcher_round.png"))
+              fg_canvas = Image.new("RGBA", (fg_px, fg_px), (9, 10, 13, 255))
+              inner = int(fg_px * 0.72)
+              emblem = img.resize((inner, inner), Image.Resampling.LANCZOS)
+              offset = (fg_px - inner) // 2
+              fg_canvas.paste(emblem, (offset, offset), emblem)
+              fg_canvas.save(os.path.join(out_dir, "ic_launcher_foreground.png"))
+          PY
           npx cap sync android
 
       - name: Build Debug APK

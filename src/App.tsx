@@ -96,6 +96,7 @@ export default function App() {
     guideVectorPlaceholder: false,
     splitExportByGroup: false,
     includeIdleAnimation: false,
+    animationPreset: 'none',
     fps: 60,
     durationMs: 5000,
   });
@@ -381,16 +382,23 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#0a0a0f] text-slate-100 flex flex-col">
-      {/* Compact Sticky Top Bar (48px) */}
-      <header className="sticky top-0 z-30 h-12 bg-[#0a0a0f]/95 backdrop-blur-md border-b border-[#1e1e2b]">
-        <div className="max-w-7xl mx-auto h-full px-4 flex items-center justify-between gap-6">
-          <span className="font-display text-lg font-bold tracking-tight text-slate-100 whitespace-nowrap shrink-0">
-            AM <span className="text-[#00f2ff]">Cut</span>
-          </span>
+    <div className="min-h-screen bg-[#090A0D] text-[#F1F5F9] flex flex-col">
+      {/* Compact Sticky Top Bar (54px) — 3-Zone Contract */}
+      <header className="sticky top-0 z-30 h-[54px] bg-[#0D0F14]/95 backdrop-blur-md border-b border-[#252934]">
+        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-6">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <img
+              src="/assets/aistudio/file_00000000fd488211b7840461f118c831_ea15bcf5.png"
+              alt="Logo AM Cut"
+              className="w-8 h-8 rounded-lg border border-[#323846] object-cover shrink-0"
+            />
+            <span className="font-display text-lg font-bold tracking-tight text-white whitespace-nowrap">
+              AM <span className="text-[#CBD5E1]">Cut</span>
+            </span>
+          </div>
 
-          {/* Desktop 4-tab navigation */}
-          <nav className="hidden md:flex items-center gap-6" aria-label="Navigasi utama">
+          {/* Desktop 5-tab navigation */}
+          <nav className="hidden md:flex items-center gap-7" aria-label="Navigasi utama">
             {navItems.map((item) => {
               const active = activeTab === item.id;
               return (
@@ -398,10 +406,10 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`min-h-[40px] px-1 text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+                  className={`min-h-[44px] px-1 text-sm font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
                     active
-                      ? 'border-[#00f2ff] text-[#00f2ff]'
-                      : 'border-transparent text-slate-400 hover:text-slate-100'
+                      ? 'border-[#F1F5F9] text-white font-semibold'
+                      : 'border-transparent text-[#8B93A7] hover:text-[#E2E8F0]'
                   }`}
                 >
                   {item.label}
@@ -414,7 +422,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveTab(project ? 'export' : 'import')}
-            className="min-h-[36px] px-3 py-1 rounded-lg bg-[#12121a] border border-[#252536] text-xs font-mono-tabular text-slate-200 hover:border-[#00f2ff] whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-[#181B23] hover:bg-[#F1F5F9] hover:text-[#090A0D] border border-[#2F3545] text-xs font-mono-tabular font-semibold text-[#E2E8F0] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {project
               ? `${project.layers.length}/${project.targetCount} Layer`
@@ -424,7 +432,7 @@ export default function App() {
       </header>
 
       {/* Main Content Area (padded for fixed mobile bottom nav) */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 pt-4 pb-24 md:pb-8">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3.5 sm:px-6 pt-5 pb-24 md:pb-8">
         {activeTab === 'import' && (
           <TabImport
             imageName={loadedSource?.name ?? null}
@@ -525,6 +533,14 @@ export default function App() {
           <TabPotonganPreview
             project={project}
             selectedLayerId={selectedLayerId}
+            exportAnimationPreset={exportOptions.animationPreset ?? 'none'}
+            onSyncPresetToExport={(preset) =>
+              setExportOptions((prev) => ({
+                ...prev,
+                animationPreset: preset,
+                includeIdleAnimation: true,
+              }))
+            }
             onSelectLayer={setSelectedLayerId}
             onEditOnCanvas={(layerId) => {
               setSelectedLayerId(layerId);
@@ -555,7 +571,7 @@ export default function App() {
       {/* Mobile Bottom Tab Bar (56px height + safe area, <= 15% aggregate sticky height) */}
       <nav
         aria-label="Navigasi bawah mobile"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#12121a]/95 backdrop-blur-md border-t border-[#222232] pb-safe"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-[#0D0F14]/95 backdrop-blur-md border-t border-[#252934] pb-safe shadow-[0_-8px_24px_rgba(0,0,0,0.6)]"
       >
         <div className="grid grid-cols-5 h-14">
           {navItems.map((item) => {
@@ -566,12 +582,18 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
-                  active ? 'text-[#00f2ff]' : 'text-slate-400 hover:text-slate-200'
+                className={`relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+                  active ? 'text-[#F8FAFC]' : 'text-[#7C8499] hover:text-[#CBD5E1]'
                 }`}
               >
-                <Icon className="w-5 h-5" />
-                <span className="text-[10px] font-medium tracking-tight leading-none">
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-0 left-1/2 -translate-x-1/2 w-7 h-0.5 rounded-full bg-[#E2E8F0]"
+                  />
+                )}
+                <Icon className="w-5 h-5" strokeWidth={active ? 2.25 : 1.75} />
+                <span className="text-[11px] font-medium tracking-tight leading-none">
                   {item.label}
                 </span>
               </button>
