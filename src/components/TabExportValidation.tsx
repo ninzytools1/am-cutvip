@@ -399,14 +399,21 @@ export const TabExportValidation: React.FC<TabExportValidationProps> = ({
           </button>
 
           {showApkGuide && (
-            <pre className="mt-2 p-3 rounded-xl bg-[#0a0a0f] border border-[#222232] text-[11px] text-slate-300 font-mono-tabular overflow-x-auto leading-relaxed">
+            <div className="mt-2 flex flex-col gap-2">
+              <p className="text-[11px] text-slate-400">
+                Sudah tersedia workflow otomatis di <code className="text-[#00f2ff]">.github/workflows/build-apk.yml</code>.
+                Setelah push ke GitHub, buka tab <strong className="text-slate-200">Actions → Build AM Cut Android APK</strong>{' '}
+                untuk mengunduh <code className="text-slate-200">AM-Cut-Android-APK</code> (atau jalankan manual di PC):
+              </p>
+              <pre className="p-3 rounded-xl bg-[#0a0a0f] border border-[#222232] text-[11px] text-slate-300 font-mono-tabular overflow-x-auto leading-relaxed">
 {`npm install
 npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/filesystem
 npm run build
 npx cap add android
 npx cap sync android
 npx cap open android`}
-            </pre>
+              </pre>
+            </div>
           )}
         </div>
       </section>
