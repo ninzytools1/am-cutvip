@@ -1,3 +1,6 @@
+import { Capacitor } from '@capacitor/core';
+import { Directory, Filesystem } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 import JSZip from 'jszip';
 import type { ExportOptions, ExportProgress, LayerMetadata, SliceProject, ValidationReport } from './types';
 import {
@@ -12,72 +15,118 @@ export interface SaveResult {
   message: string;
 }
 
+interface NativeFsLike {
+  writeFile: (opts: {
+    path: string;
+    data: string;
+    directory?: string;
+    recursive?: boolean;
+  }) => Promise<{ uri?: string }>;
+  getUri?: (opts: { path: string; directory: string }) => Promise<{ uri: string }>;
+}
+
+interface NativeShareLike {
+  share: (opts: {
+    title?: string;
+    text?: string;
+    url?: string;
+    files?: string[];
+    dialogTitle?: string;
+  }) => Promise<unknown>;
+}
+
 /**
  * Helper to save a Blob cleanly in both Capacitor Android WebView (Filesystem + Share API)
  * and standard mobile/desktop browsers (Object URL anchor download fallback).
  */
 export async function saveBlobCrossPlatform(blob: Blob, filename: string): Promise<SaveResult> {
-  const cap = (globalThis as unknown as {
+  const globalCap = (globalThis as unknown as {
     Capacitor?: {
       isNativePlatform?: () => boolean;
       Plugins?: {
-        Filesystem?: {
-          writeFile: (opts: {
-            path: string;
-            data: string;
-            directory?: string;
-            recursive?: boolean;
-          }) => Promise<{ uri?: string }>;
-        };
-        Share?: {
-          share: (opts: {
-            title?: string;
-            text?: string;
-            url?: string;
-            dialogTitle?: string;
-          }) => Promise<unknown>;
-        };
+        Filesystem?: NativeFsLike;
+        Share?: NativeShareLike;
       };
     };
   }).Capacitor;
 
-  if (cap?.isNativePlatform?.() && cap.Plugins?.Filesystem) {
-    const fsPlugin = cap.Plugins.Filesystem;
-    const sharePlugin = cap.Plugins.Share;
+  const isNative = Boolean(globalCap?.isNativePlatform?.() || Capacitor.isNativePlatform());
+
+  if (isNative) {
+    // Prefer injected test/bridge plugin if provided, otherwise use official Capacitor 7 ESM plugins
+    const fsPlugin: NativeFsLike = globalCap?.Plugins?.Filesystem ?? {
+      writeFile: (opts) =>
+        Filesystem.writeFile({
+          path: opts.path,
+          data: opts.data,
+          directory: (opts.directory as Directory | undefined) ?? Directory.Cache,
+          recursive: opts.recursive ?? true,
+        }),
+      getUri: (opts) =>
+        Filesystem.getUri({
+          path: opts.path,
+          directory: opts.directory as Directory,
+        }),
+    };
+
+    const sharePlugin: NativeShareLike = globalCap?.Plugins?.Share ?? {
+      share: (opts) => Share.share(opts),
+    };
+
     const base64 = await blobToBase64(blob);
-
     let savedDocs = false;
+    let savedExternal = false;
     let cacheUri: string | undefined;
+    let lastError = '';
 
-    // 1. Try saving persistent copy to Documents/AM_Cut/ (requires recursive: true)
+    // 1. Write to app Cache root first (matches <cache-path path="." /> in FileProvider, zero permissions needed)
+    try {
+      const cacheRes = await fsPlugin.writeFile({
+        path: filename,
+        data: base64,
+        directory: Directory.Cache,
+        recursive: true,
+      });
+      cacheUri = cacheRes?.uri;
+      if (!cacheUri && fsPlugin.getUri) {
+        const uriRes = await fsPlugin.getUri({
+          path: filename,
+          directory: Directory.Cache,
+        });
+        cacheUri = uriRes?.uri;
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+
+    // 2. Also try persistent copy in Documents/AM_Cut/ (may work for app-created files on Android 11+)
     try {
       await fsPlugin.writeFile({
         path: `AM_Cut/${filename}`,
         data: base64,
-        directory: 'DOCUMENTS',
+        directory: Directory.Documents,
         recursive: true,
       });
       savedDocs = true;
     } catch {
-      // Some Android 11-15 ROMs restrict public Documents for non-media files; continue to Cache+Share
+      // Scoped storage on some Android 11-15 ROMs blocks non-media files in Documents
     }
 
-    // 2. Write to app Cache directory (zero Scoped Storage permissions needed on Android 10-15)
+    // 3. Also try app's external files dir (/Android/data/<appId>/files/AM_Cut/, accessible via File Manager)
     try {
-      const cacheRes = await fsPlugin.writeFile({
-        path: `exports/${filename}`,
+      await fsPlugin.writeFile({
+        path: `AM_Cut/${filename}`,
         data: base64,
-        directory: 'CACHE',
+        directory: Directory.External,
         recursive: true,
       });
-      cacheUri = cacheRes?.uri;
+      savedExternal = true;
     } catch {
-      // Ignore cache failure if Documents already succeeded
+      // Ignore if external storage unavailable
     }
 
-    // 3. Open native Android Share / Save sheet so user can save to Download or open in ZArchiver/AM
-    let shareSucceeded = false;
-    if (cacheUri && sharePlugin?.share) {
+    // 4. Trigger Android Share / Save sheet so user can save straight to Download or open in AM/ZArchiver
+    if (cacheUri) {
       try {
         await sharePlugin.share({
           title: filename,
@@ -85,20 +134,29 @@ export async function saveBlobCrossPlatform(blob: Blob, filename: string): Promi
           url: cacheUri,
           dialogTitle: 'Simpan atau Bagikan File AM Cut',
         });
-        shareSucceeded = true;
-      } catch (err) {
-        const msg = err instanceof Error ? err.message.toLowerCase() : '';
-        if (msg.includes('cancel') || msg.includes('abort')) {
-          shareSucceeded = savedDocs;
-        }
-      }
-      if (shareSucceeded || savedDocs) {
         return {
           target: 'capacitor',
           message: savedDocs
-            ? `Tersimpan di Documents/AM_Cut/${filename} & siap disimpan lewat menu Bagikan.`
-            : `File ${filename} siap disimpan ke Download/Folder melalui menu Bagikan Android.`,
+            ? `Tersimpan di Documents/AM_Cut/${filename} & menu Bagikan dibuka.`
+            : `File ${filename} siap disimpan ke Download/Folder lewat menu Bagikan Android.`,
         };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message.toLowerCase() : '';
+        if (msg.includes('cancel') || msg.includes('abort')) {
+          if (savedDocs || savedExternal) {
+            return {
+              target: 'capacitor',
+              message: savedDocs
+                ? `Tersimpan di Documents/AM_Cut/${filename}.`
+                : `Tersimpan di Android/data/com.amcut.rigslicer/files/AM_Cut/${filename}.`,
+            };
+          }
+          return {
+            target: 'capacitor',
+            message: `Berbagi dibatalkan. Ketuk lagi untuk menyimpan ${filename}.`,
+          };
+        }
+        lastError = err instanceof Error ? err.message : String(err);
       }
     }
 
@@ -109,17 +167,29 @@ export async function saveBlobCrossPlatform(blob: Blob, filename: string): Promi
       };
     }
 
-    // 4. Final fallback to app-internal DATA directory (always permission-free)
-    await fsPlugin.writeFile({
-      path: `exports/${filename}`,
-      data: base64,
-      directory: 'DATA',
-      recursive: true,
-    });
-    return {
-      target: 'capacitor',
-      message: `Tersimpan di folder aplikasi Android: exports/${filename}`,
-    };
+    if (savedExternal) {
+      return {
+        target: 'capacitor',
+        message: `Tersimpan di folder Android/data/com.amcut.rigslicer/files/AM_Cut/${filename}`,
+      };
+    }
+
+    // 5. Final fallback: internal app Data directory (never fall through to broken blob <a download> in APK!)
+    try {
+      await fsPlugin.writeFile({
+        path: `exports/${filename}`,
+        data: base64,
+        directory: Directory.Data,
+        recursive: true,
+      });
+      return {
+        target: 'capacitor',
+        message: `Tersimpan di penyimpanan internal aplikasi: exports/${filename}`,
+      };
+    } catch (err) {
+      const dataErr = err instanceof Error ? err.message : String(err);
+      throw new Error(`Gagal menyimpan ${filename} di Android (${lastError || dataErr}).`);
+    }
   }
 
   const url = URL.createObjectURL(blob);

@@ -12,6 +12,7 @@ import {
   sliceImageIntoLayers,
   splitLayerById,
 } from './slicer';
+import { computeExplodedLayout } from './explodedLayout';
 import { validateLayers, validateXML } from './validator';
 import { escapeXml, generateAlightMotionXML, generateGroupSplitXMLs } from './xmlExporter';
 import { saveBlobCrossPlatform } from './zipStreamingExporter';
@@ -347,9 +348,10 @@ test('Capacitor Android saveBlobCrossPlatform uses recursive:true, falls back fr
     const res = await saveBlobCrossPlatform(new Blob(['<scene/>'], { type: 'application/xml' }), 'preset_am_cut.xml');
     assert.equal(res.target, 'capacitor');
     assert.equal(calls.every((c) => c.recursive === true), true);
-    assert.equal(calls[0].dir, 'DOCUMENTS');
-    assert.equal(calls[1].dir, 'CACHE');
-    assert.equal(sharedUrl, 'file:///cache/exports/preset_am_cut.xml');
+    assert.equal(calls[0].dir, 'CACHE');
+    assert.equal(calls[0].path, 'preset_am_cut.xml');
+    assert.equal(calls[1].dir, 'DOCUMENTS');
+    assert.equal(sharedUrl, 'file:///cache/preset_am_cut.xml');
   } finally {
     delete (globalThis as unknown as { Capacitor?: unknown }).Capacitor;
   }
@@ -443,4 +445,30 @@ test('generateGroupSplitXMLs produces 7 lightweight per-group XMLs and includeId
     assert.ok(item.xml.includes('fillType="media"'));
   }
 });
+
+test('computeExplodedLayout keeps exact coordinates at 0% (Jadi Satu) and expands bounds at >0% (Menyebar)', async () => {
+  const w = 160;
+  const h = 240;
+  const rgba = createSyntheticCharacter(w, h, false);
+  const project = await sliceImageIntoLayers(rgba, w, h, {
+    mode: 'rig80',
+    targetCount: 80,
+    gridPattern: 'grid',
+  });
+
+  const assembled = computeExplodedLayout(project, 0);
+  assert.equal(assembled.placements.length, 80);
+  assert.equal(assembled.bounds.width, w);
+  assert.equal(assembled.bounds.height, h);
+  for (const p of assembled.placements) {
+    assert.equal(p.x, p.layer.bbox.x);
+    assert.equal(p.y, p.layer.bbox.y);
+  }
+
+  const exploded = computeExplodedLayout(project, 60);
+  assert.equal(exploded.placements.length, 80);
+  assert.ok(exploded.bounds.width > w);
+  assert.ok(exploded.bounds.height > h);
+});
+
 

@@ -6,8 +6,12 @@ import {
   Download,
   Eye,
   Grid,
+  Layers,
+  Maximize2,
+  Minimize2,
   Search,
 } from 'lucide-react';
+import { computeExplodedLayout } from '../core/explodedLayout';
 import { GROUP_ORDER, GROUPS } from '../core/rigDefinitions';
 import type { GroupId, LayerMetadata, SliceProject } from '../core/types';
 
@@ -20,6 +24,8 @@ interface TabPotonganPreviewProps {
   downloadNotice: string | null;
   onGoImport: () => void;
 }
+
+type PreviewViewMode = 'exploded' | 'single';
 
 function renderCardThumbnail(
   scratch: HTMLCanvasElement,
@@ -76,11 +82,19 @@ export const TabPotonganPreview: React.FC<TabPotonganPreviewProps> = ({
   downloadNotice,
   onGoImport,
 }) => {
+  const [viewMode, setViewMode] = useState<PreviewViewMode>('exploded');
+  const [spreadPercent, setSpreadPercent] = useState(40);
+  const [showCutSeams, setShowCutSeams] = useState(true);
   const [groupFilter, setGroupFilter] = useState<GroupId | 'ALL'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [showContextGhost, setShowContextGhost] = useState(false);
   const [thumbMap, setThumbMap] = useState<Record<number, string>>({});
+
   const spotlightCanvasRef = useRef<HTMLCanvasElement>(null);
+  const explodedCanvasRef = useRef<HTMLCanvasElement>(null);
+  const spriteCacheRef = useRef<Map<number, HTMLCanvasElement>>(new Map());
+  const hitRectsRef = useRef<Array<{ layerId: number; x: number; y: number; w: number; h: number }>>([]);
+  const [spriteReadyTick, setSpriteReadyTick] = useState(0);
 
   const filteredLayers = useMemo(() => {
     if (!project) return [];
@@ -109,8 +123,166 @@ export const TabPotonganPreview: React.FC<TabPotonganPreviewProps> = ({
     return filteredLayers.findIndex((l) => l.id === activeLayer.id);
   }, [filteredLayers, activeLayer]);
 
-  // Render isolated high-res spotlight preview on a single canvas
+  // Build tight-cropped offscreen piece sprites once per (project, showCutSeams) so spread slider renders at 60fps
   useEffect(() => {
+    const cache = spriteCacheRef.current;
+    for (const c of cache.values()) {
+      c.width = 1;
+      c.height = 1;
+    }
+    cache.clear();
+
+    if (!project) return;
+
+    const { width, height, sourceData, labelMap, layers } = project;
+    for (const layer of layers) {
+      const { x: bx, y: by, w: bw, h: bh } = layer.bbox;
+      if (bw <= 0 || bh <= 0) continue;
+
+      const c = document.createElement('canvas');
+      c.width = bw;
+      c.height = bh;
+      const ctx = c.getContext('2d');
+      if (!ctx) continue;
+
+      const imgData = ctx.createImageData(bw, bh);
+      const dest = imgData.data;
+
+      for (let dy = 0; dy < bh; dy++) {
+        const sy = by + dy;
+        const srcRow = sy * width;
+        const dstRow = dy * bw;
+        for (let dx = 0; dx < bw; dx++) {
+          const sx = bx + dx;
+          const sIdx = srcRow + sx;
+          if (labelMap[sIdx] === layer.id) {
+            const sp = sIdx * 4;
+            const dp = (dstRow + dx) * 4;
+            let r = sourceData[sp];
+            let g = sourceData[sp + 1];
+            let b = sourceData[sp + 2];
+            const a = sourceData[sp + 3];
+
+            if (showCutSeams) {
+              const isEdge =
+                sx === 0 ||
+                sx === width - 1 ||
+                sy === 0 ||
+                sy === height - 1 ||
+                labelMap[sIdx - 1] !== layer.id ||
+                labelMap[sIdx + 1] !== layer.id ||
+                labelMap[sIdx - width] !== layer.id ||
+                labelMap[sIdx + width] !== layer.id;
+              if (isEdge) {
+                r = Math.round(r * 0.4 + 0 * 0.6);
+                g = Math.round(g * 0.4 + 242 * 0.6);
+                b = Math.round(b * 0.4 + 255 * 0.6);
+              }
+            }
+
+            dest[dp] = r;
+            dest[dp + 1] = g;
+            dest[dp + 2] = b;
+            dest[dp + 3] = a;
+          }
+        }
+      }
+
+      ctx.putImageData(imgData, 0, 0);
+      cache.set(layer.id, c);
+    }
+
+    setSpriteReadyTick((t) => t + 1);
+
+    return () => {
+      for (const c of cache.values()) {
+        c.width = 1;
+        c.height = 1;
+      }
+      cache.clear();
+    };
+  }, [project, showCutSeams]);
+
+  // Paint "Jadi Satu / Menyebar" exploded composite canvas
+  useEffect(() => {
+    if (viewMode !== 'exploded' || !project) return;
+    const canvas = explodedCanvasRef.current;
+    if (!canvas) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = canvas.getBoundingClientRect();
+    const cw = Math.max(300, Math.round(rect.width * dpr));
+    const ch = Math.max(300, Math.round(rect.height * dpr));
+    if (canvas.width !== cw || canvas.height !== ch) {
+      canvas.width = cw;
+      canvas.height = ch;
+    }
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cw, ch);
+
+    const layout = computeExplodedLayout(project, spreadPercent);
+    const pad = 20 * dpr;
+    const scale = Math.min(
+      (cw - pad * 2) / layout.bounds.width,
+      (ch - pad * 2) / layout.bounds.height
+    );
+    const drawW = layout.bounds.width * scale;
+    const drawH = layout.bounds.height * scale;
+    const originX = (cw - drawW) / 2 - layout.bounds.minX * scale;
+    const originY = (ch - drawH) / 2 - layout.bounds.minY * scale;
+
+    const rects: Array<{ layerId: number; x: number; y: number; w: number; h: number }> = [];
+    const cache = spriteCacheRef.current;
+
+    for (const p of layout.placements) {
+      if (!p.layer.visible) continue;
+      const sprite = cache.get(p.layer.id);
+      if (!sprite) continue;
+
+      const inFilter = groupFilter === 'ALL' || p.layer.group === groupFilter;
+      ctx.globalAlpha = inFilter ? 1 : 0.16;
+
+      const dx = originX + p.x * scale;
+      const dy = originY + p.y * scale;
+      const dw = Math.max(1, p.w * scale);
+      const dh = Math.max(1, p.h * scale);
+      ctx.drawImage(sprite, dx, dy, dw, dh);
+
+      rects.push({
+        layerId: p.layer.id,
+        x: dx / dpr,
+        y: dy / dpr,
+        w: dw / dpr,
+        h: dh / dpr,
+      });
+    }
+    ctx.globalAlpha = 1;
+    hitRectsRef.current = rects;
+
+    // Highlight selected piece cleanly
+    if (activeLayer) {
+      const sel = layout.placements.find((p) => p.layer.id === activeLayer.id);
+      if (sel) {
+        ctx.strokeStyle = '#00f2ff';
+        ctx.lineWidth = 2 * dpr;
+        ctx.setLineDash([5 * dpr, 3 * dpr]);
+        ctx.strokeRect(
+          originX + sel.x * scale,
+          originY + sel.y * scale,
+          Math.max(4 * dpr, sel.w * scale),
+          Math.max(4 * dpr, sel.h * scale)
+        );
+        ctx.setLineDash([]);
+      }
+    }
+  }, [viewMode, project, spreadPercent, groupFilter, activeLayer, spriteReadyTick]);
+
+  // Render isolated high-res spotlight preview when in "Satu Potongan" mode
+  useEffect(() => {
+    if (viewMode !== 'single') return;
     const canvas = spotlightCanvasRef.current;
     if (!canvas || !project || !activeLayer) return;
 
@@ -162,7 +334,7 @@ export const TabPotonganPreview: React.FC<TabPotonganPreviewProps> = ({
       }
       ctx.putImageData(imgData, 0, 0);
     }
-  }, [project, activeLayer, showContextGhost]);
+  }, [viewMode, project, activeLayer, showContextGhost]);
 
   // Generate isolated PNG card thumbnails for current filtered list using ONE reusable scratch canvas
   useEffect(() => {
@@ -221,45 +393,192 @@ export const TabPotonganPreview: React.FC<TabPotonganPreviewProps> = ({
     onSelectLayer(filteredLayers[nextIdx].id);
   };
 
+  const handleExplodedCanvasClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const canvas = explodedCanvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const cx = e.clientX - rect.left;
+    const cy = e.clientY - rect.top;
+
+    // Search top-most drawn piece first
+    const rects = hitRectsRef.current;
+    for (let i = rects.length - 1; i >= 0; i--) {
+      const r = rects[i];
+      if (cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h) {
+        onSelectLayer(r.layerId);
+        return;
+      }
+    }
+  };
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-      {/* Left: Isolated High-Res Spotlight Viewer */}
-      <section className="lg:col-span-5 bg-[#12121a] border border-[#222232] rounded-2xl p-4 sm:p-5 flex flex-col gap-4">
-        <div className="flex items-center justify-between gap-2">
+      {/* Left: Combined ("Jadi Satu / Menyebar") OR Single Piece Viewer */}
+      <section className="lg:col-span-5 bg-[#12121a] border border-[#222232] rounded-2xl p-4 sm:p-5 flex flex-col gap-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-base font-semibold text-slate-100">Pratinjau Potongan Terpisah</h2>
+            <h2 className="text-base font-semibold text-slate-100">Pratinjau Hasil Potongan</h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Lihat hasil tiap slice PNG transparan secara individual.
+              Lihat seluruh bagian menyatu, menyebar, atau per potongannya.
             </p>
           </div>
+        </div>
+
+        {/* Mode Switch: Semua (Jadi Satu / Nyebar) vs Satu Potongan */}
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
-            onClick={() => setShowContextGhost((v) => !v)}
-            className={`min-h-[38px] px-3 rounded-lg text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-              showContextGhost
-                ? 'bg-[#00f2ff]/15 border border-[#00f2ff] text-[#00f2ff]'
-                : 'bg-[#191924] border border-[#28283a] text-slate-300'
+            onClick={() => setViewMode('exploded')}
+            className={`min-h-[42px] px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+              viewMode === 'exploded'
+                ? 'bg-[#00f2ff] text-[#0a0a0f]'
+                : 'bg-[#191924] border border-[#28283a] text-slate-300 hover:border-[#3c3c56]'
             }`}
           >
-            <Eye className="w-3.5 h-3.5" />
-            <span>{showContextGhost ? 'Posisi Penuh' : 'Isolasi PNG'}</span>
+            <Layers className="w-4 h-4 shrink-0" />
+            <span>Jadi Satu / Nyebar</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setViewMode('single')}
+            className={`min-h-[42px] px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+              viewMode === 'single'
+                ? 'bg-[#00f2ff] text-[#0a0a0f]'
+                : 'bg-[#191924] border border-[#28283a] text-slate-300 hover:border-[#3c3c56]'
+            }`}
+          >
+            <Eye className="w-4 h-4 shrink-0" />
+            <span>Satu Potongan</span>
           </button>
         </div>
 
-        <div className="checkerboard-bg rounded-xl border border-[#252538] h-72 sm:h-80 flex items-center justify-center overflow-hidden p-4 relative">
-          <canvas
-            ref={spotlightCanvasRef}
-            data-testid="isolated-layer-canvas"
-            className="max-h-full max-w-full object-contain"
-            aria-label={`Preview potongan ${activeLayer.name}`}
-          />
-          <span
-            className="absolute top-2.5 left-2.5 px-2 py-1 rounded-md bg-[#0a0a0f]/85 border border-[#29293c] text-[11px] font-mono-tabular text-slate-200"
-            style={{ borderLeftColor: GROUPS[activeLayer.group].color, borderLeftWidth: 3 }}
-          >
-            Grup {activeLayer.group} · Z:{activeLayer.zOrder}
-          </span>
-        </div>
+        {viewMode === 'exploded' ? (
+          <>
+            {/* Quick Spread Presets & Cut Seam Toggle */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setSpreadPercent(0)}
+                className={`min-h-[36px] px-2.5 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer ${
+                  spreadPercent === 0
+                    ? 'bg-[#00f2ff]/20 border border-[#00f2ff] text-[#00f2ff]'
+                    : 'bg-[#191924] text-slate-300 hover:bg-[#232333]'
+                }`}
+              >
+                <Minimize2 className="w-3.5 h-3.5" />
+                <span>Jadi Satu</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSpreadPercent(45)}
+                className={`min-h-[36px] px-2.5 rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer ${
+                  spreadPercent > 0 && spreadPercent <= 65
+                    ? 'bg-[#00f2ff]/20 border border-[#00f2ff] text-[#00f2ff]'
+                    : 'bg-[#191924] text-slate-300 hover:bg-[#232333]'
+                }`}
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span>Nyebar</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSpreadPercent(90)}
+                className={`min-h-[36px] px-2.5 rounded-lg text-xs font-medium cursor-pointer ${
+                  spreadPercent > 65
+                    ? 'bg-[#00f2ff]/20 border border-[#00f2ff] text-[#00f2ff]'
+                    : 'bg-[#191924] text-slate-300 hover:bg-[#232333]'
+                }`}
+              >
+                Nyebar Lebar
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowCutSeams((v) => !v)}
+                className={`ml-auto min-h-[36px] px-2.5 rounded-lg text-xs font-medium cursor-pointer ${
+                  showCutSeams
+                    ? 'bg-[#00f2ff]/15 border border-[#00f2ff]/60 text-[#00f2ff]'
+                    : 'bg-[#191924] text-slate-400'
+                }`}
+              >
+                {showCutSeams ? 'Garis Potong: ON' : 'Garis Potong: OFF'}
+              </button>
+            </div>
+
+            {/* Canvas */}
+            <div className="checkerboard-bg rounded-xl border border-[#252538] h-72 sm:h-80 relative overflow-hidden">
+              <canvas
+                ref={explodedCanvasRef}
+                data-testid="exploded-pieces-canvas"
+                onClick={handleExplodedCanvasClick}
+                className="w-full h-full block cursor-pointer"
+                aria-label="Preview seluruh potongan menyatu atau menyebar"
+              />
+              <span className="absolute top-2.5 left-2.5 px-2 py-1 rounded-md bg-[#0a0a0f]/85 border border-[#29293c] text-[11px] font-mono-tabular text-slate-200 pointer-events-none">
+                {spreadPercent === 0 ? 'Jadi Satu (0%)' : `Menyebar ${spreadPercent}%`} · {project.layers.length} Potongan
+              </span>
+            </div>
+
+            {/* Spread Slider */}
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <label htmlFor="spread-slider" className="text-slate-300 font-medium">
+                  Jarak Sebar Potongan
+                </label>
+                <span className="font-mono-tabular text-[#00f2ff]">{spreadPercent}%</span>
+              </div>
+              <input
+                id="spread-slider"
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={spreadPercent}
+                onChange={(e) => setSpreadPercent(Number(e.target.value))}
+                className="am-slider w-full"
+              />
+              <div className="flex justify-between text-[11px] text-slate-400">
+                <span>Menyatu Utuh (0%)</span>
+                <span>Menyebar Maksimal (100%)</span>
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowContextGhost((v) => !v)}
+                className={`min-h-[36px] px-3 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer ${
+                  showContextGhost
+                    ? 'bg-[#00f2ff]/15 border border-[#00f2ff] text-[#00f2ff]'
+                    : 'bg-[#191924] border border-[#28283a] text-slate-300'
+                }`}
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>{showContextGhost ? 'Posisi Penuh' : 'Isolasi PNG'}</span>
+              </button>
+            </div>
+
+            <div className="checkerboard-bg rounded-xl border border-[#252538] h-72 sm:h-80 flex items-center justify-center overflow-hidden p-4 relative">
+              <canvas
+                ref={spotlightCanvasRef}
+                data-testid="isolated-layer-canvas"
+                className="max-h-full max-w-full object-contain"
+                aria-label={`Preview potongan ${activeLayer.name}`}
+              />
+              <span
+                className="absolute top-2.5 left-2.5 px-2 py-1 rounded-md bg-[#0a0a0f]/85 border border-[#29293c] text-[11px] font-mono-tabular text-slate-200"
+                style={{ borderLeftColor: GROUPS[activeLayer.group].color, borderLeftWidth: 3 }}
+              >
+                Grup {activeLayer.group} · Z:{activeLayer.zOrder}
+              </span>
+            </div>
+          </>
+        )}
 
         {/* Selected Layer Metadata */}
         <div className="p-3.5 rounded-xl bg-[#0e0e16] border border-[#222232] flex flex-col gap-1.5">
@@ -379,7 +698,7 @@ export const TabPotonganPreview: React.FC<TabPotonganPreviewProps> = ({
         </div>
 
         {/* Responsive Thumbnail Card Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 max-h-[520px] overflow-y-auto pr-1">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 max-h-[560px] overflow-y-auto pr-1">
           {filteredLayers.map((layer) => {
             const isSelected = layer.id === activeLayer.id;
             return (

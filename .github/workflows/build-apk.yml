@@ -43,10 +43,21 @@ jobs:
 
       - name: Setup Capacitor Android
         run: |
-          npm install --no-save --legacy-peer-deps --no-audit --no-fund @capacitor/core@^7 @capacitor/cli@^7 @capacitor/android@^7 @capacitor/filesystem@^7 @capacitor/share@^7
+          npm install --no-save --legacy-peer-deps --no-audit --no-fund @capacitor/cli@^7 @capacitor/android@^7
           if [ ! -d "android" ]; then
             npx cap add android
           fi
+          mkdir -p android/app/src/main/res/xml
+          cat <<'EOF' > android/app/src/main/res/xml/file_paths.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths xmlns:android="http://schemas.android.com/apk/res/android">
+              <cache-path name="my_cache_images" path="." />
+              <external-cache-path name="my_external_cache" path="." />
+              <files-path name="my_files" path="." />
+              <external-files-path name="my_external_files" path="." />
+              <external-path name="my_images" path="." />
+          </paths>
+          EOF
           npx cap sync android
 
       - name: Build Debug APK
