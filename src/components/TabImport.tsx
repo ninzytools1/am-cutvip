@@ -8,10 +8,8 @@ import {
   Grid3X3,
   UserSquare2,
   AlertTriangle,
-  MessageSquareOff,
-  Eye,
-  ScanSearch,
 } from 'lucide-react';
+import { MangaPreCleanerCard } from './MangaPreCleanerCard';
 import type { MangaBubbleRegion } from '../core/mangaCleaner';
 import { MAX_LAYERS, MIN_LAYERS } from '../core/slicer';
 import type { CutMode, GridPattern } from '../core/types';
@@ -141,9 +139,36 @@ export const TabImport: React.FC<TabImportProps> = ({
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-      {/* Left column: Upload & Preview */}
-      <section className="lg:col-span-5 bg-[#12141A] border border-[#252934] rounded-2xl p-5 flex flex-col gap-5">
+    <div className="flex flex-col gap-5">
+      {/* Dedicated Standalone Manga Pre-Cleaner Panel Above Slicer Grid */}
+      <MangaPreCleanerCard
+        hasImage={Boolean(previewDataUrl)}
+        imageWidth={imageWidth}
+        imageHeight={imageHeight}
+        previewDataUrl={previewDataUrl}
+        mangaCleanEnabled={mangaCleanEnabled}
+        mangaBrightThresh={mangaBrightThresh}
+        mangaFeatherRadius={mangaFeatherRadius}
+        mangaBubbles={mangaBubbles}
+        mangaBubblesCleaned={mangaBubblesCleaned}
+        mangaTextPixelsRemoved={mangaTextPixelsRemoved}
+        ignoredBubbleIds={ignoredBubbleIds}
+        showBubbleBoxes={showBubbleBoxes}
+        compareOriginalManga={compareOriginalManga}
+        isProcessing={isProcessing}
+        onLoadMangaSample={onLoadMangaSample}
+        onToggleMangaClean={onToggleMangaClean}
+        onChangeMangaBrightThresh={onChangeMangaBrightThresh}
+        onChangeMangaFeatherRadius={onChangeMangaFeatherRadius}
+        onToggleBubbleIgnore={onToggleBubbleIgnore}
+        onResetIgnoredBubbles={onResetIgnoredBubbles}
+        onToggleShowBubbleBoxes={onToggleShowBubbleBoxes}
+        onToggleCompareOriginalManga={onToggleCompareOriginalManga}
+      />
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        {/* Left column: Upload & Preview */}
+        <section className="lg:col-span-5 bg-[#12141A] border border-[#252934] rounded-2xl p-5 flex flex-col gap-5">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-lg font-semibold text-[#F1F5F9]">Sumber Gambar</h2>
           <button
@@ -169,72 +194,17 @@ export const TabImport: React.FC<TabImportProps> = ({
         {previewDataUrl ? (
           <div className="flex flex-col gap-3">
             <div className="checkerboard-bg rounded-xl border border-[#252934] overflow-hidden flex items-center justify-center h-64 sm:h-72 relative p-2">
-              <div className="relative inline-flex items-center justify-center max-h-full max-w-full">
-                <img
-                  ref={previewImgRef}
-                  src={previewDataUrl}
-                  alt={imageName ?? 'Preview karakter'}
-                  onClick={handlePreviewClick}
-                  title={removeBgEnabled ? 'Ketuk area background tertutup untuk menghapusnya' : undefined}
-                  className={`block max-h-[240px] sm:max-h-[272px] max-w-full w-auto h-auto object-contain ${
-                    removeBgEnabled ? 'cursor-crosshair' : ''
-                  }`}
-                  referrerPolicy="no-referrer"
-                />
-
-                {mangaCleanEnabled &&
-                  showBubbleBoxes &&
-                  imageWidth > 0 &&
-                  imageHeight > 0 &&
-                  mangaBubbles.map((b, idx) => {
-                    const isIgnored = Boolean(b.ignored) || ignoredBubbleIds.includes(b.id);
-                    const left = `${(b.bbox.x / imageWidth) * 100}%`;
-                    const top = `${(b.bbox.y / imageHeight) * 100}%`;
-                    const width = `${(b.bbox.w / imageWidth) * 100}%`;
-                    const height = `${(b.bbox.h / imageHeight) * 100}%`;
-                    return (
-                      <button
-                        key={b.id}
-                        type="button"
-                        data-testid={`manga-bubble-box-${b.id}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onToggleBubbleIgnore(b.id);
-                        }}
-                        style={{ left, top, width, height }}
-                        title={
-                          isIgnored
-                            ? `Balon ${idx + 1} dilewati — ketuk untuk bersihkan`
-                            : `Balon ${idx + 1} dibersihkan — ketuk untuk lewati`
-                        }
-                        aria-label={
-                          isIgnored
-                            ? `Balon kata ${idx + 1} dilewati, ketuk untuk aktifkan`
-                            : `Balon kata ${idx + 1} dibersihkan, ketuk untuk lewati`
-                        }
-                        className={`absolute rounded-lg border-2 transition-colors cursor-pointer ${
-                          isIgnored
-                            ? 'border-dashed border-slate-400/80 bg-slate-900/20'
-                            : 'border-emerald-400/90 bg-emerald-400/10 hover:bg-emerald-400/20'
-                        }`}
-                      >
-                        <span
-                          className={`absolute -top-2 -left-1 px-1 rounded text-[10px] font-mono-tabular font-bold leading-tight ${
-                            isIgnored ? 'bg-slate-700 text-slate-200' : 'bg-emerald-500 text-[#090A0D]'
-                          }`}
-                        >
-                          {idx + 1}
-                        </span>
-                      </button>
-                    );
-                  })}
-              </div>
-
-              {mangaCleanEnabled && compareOriginalManga && (
-                <span className="absolute top-2 right-2 px-2 py-0.5 rounded bg-[#090A0D]/90 border border-[#323846] text-[11px] font-semibold text-amber-300 pointer-events-none">
-                  Panel Asli
-                </span>
-              )}
+              <img
+                ref={previewImgRef}
+                src={previewDataUrl}
+                alt={imageName ?? 'Preview karakter'}
+                onClick={handlePreviewClick}
+                title={removeBgEnabled ? 'Ketuk area background tertutup untuk menghapusnya' : undefined}
+                className={`max-h-full max-w-full object-contain ${
+                  removeBgEnabled ? 'cursor-crosshair' : ''
+                }`}
+                referrerPolicy="no-referrer"
+              />
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#9CA3AF] font-mono-tabular">
@@ -292,153 +262,8 @@ export const TabImport: React.FC<TabImportProps> = ({
           </button>
         )}
 
-        {/* Pre-slice Manga Speech Bubble Text Cleaner */}
-        <div className="pt-4 border-t border-[#1E222D] flex flex-col gap-3 mt-auto">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <MessageSquareOff className="w-4 h-4 text-[#E2E8F0] shrink-0" />
-              <div className="min-w-0">
-                <p className="text-sm font-semibold text-[#F1F5F9]">Pembersih Balon Teks Manga</p>
-                <p className="text-xs text-[#9CA3AF]">
-                  Deteksi &amp; hapus teks dialog otomatis sebelum pemotongan layer
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={mangaCleanEnabled}
-              aria-label="Toggle pembersih balon teks manga"
-              onClick={() => onToggleMangaClean(!mangaCleanEnabled)}
-              disabled={!previewDataUrl || isProcessing}
-              className="min-h-[44px] min-w-[56px] px-2 flex items-center justify-center rounded-xl transition-colors cursor-pointer disabled:opacity-40 shrink-0"
-            >
-              <span
-                className={`w-11 h-6 rounded-full p-0.5 transition-colors flex items-center border ${
-                  mangaCleanEnabled
-                    ? 'bg-[#E2E8F0] border-[#FFFFFF]'
-                    : 'bg-[#181B23] border-[#2F3545]'
-                }`}
-              >
-                <span
-                  className={`w-5 h-5 rounded-full shadow-xs transition-transform ${
-                    mangaCleanEnabled ? 'translate-x-5 bg-[#090A0D]' : 'translate-x-0 bg-[#9CA3AF]'
-                  }`}
-                />
-              </span>
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={onLoadMangaSample}
-              disabled={isProcessing}
-              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0D0F14] hover:bg-[#181B23] border border-[#252934] text-xs font-semibold text-[#E2E8F0] transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
-            >
-              Muat Contoh Panel Manga
-            </button>
-            {mangaCleanEnabled && previewDataUrl && (
-              <span
-                data-testid="manga-cleaner-summary"
-                className="text-xs font-mono-tabular text-emerald-400 font-semibold"
-              >
-                {mangaBubblesCleaned > 0
-                  ? `${mangaBubblesCleaned} balon · ${mangaTextPixelsRemoved.toLocaleString('id-ID')} px bersih`
-                  : '0 balon teks terdeteksi'}
-              </span>
-            )}
-          </div>
-
-          {mangaCleanEnabled && (
-            <div className="flex flex-col gap-2.5 pt-1">
-              <div className="flex items-center justify-between text-xs">
-                <label htmlFor="import-manga-bright" className="text-[#CBD5E1] font-medium">
-                  Ambang Putih Balon Kata
-                </label>
-                <span className="font-mono-tabular font-semibold text-white">{mangaBrightThresh}</span>
-              </div>
-              <input
-                id="import-manga-bright"
-                type="range"
-                min={175}
-                max={248}
-                step={1}
-                value={mangaBrightThresh}
-                onChange={(e) => onChangeMangaBrightThresh(Number(e.target.value))}
-                disabled={!previewDataUrl || isProcessing}
-                className="am-slider w-full"
-              />
-
-              <div className="flex items-center justify-between text-xs">
-                <label htmlFor="import-manga-feather" className="text-[#CBD5E1] font-medium">
-                  Pelebaran Anti-Halo Teks
-                </label>
-                <span className="font-mono-tabular font-semibold text-white">{mangaFeatherRadius} px</span>
-              </div>
-              <input
-                id="import-manga-feather"
-                type="range"
-                min={0}
-                max={4}
-                step={1}
-                value={mangaFeatherRadius}
-                onChange={(e) => onChangeMangaFeatherRadius(Number(e.target.value))}
-                disabled={!previewDataUrl || isProcessing}
-                className="am-slider w-full"
-              />
-
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={onToggleShowBubbleBoxes}
-                  disabled={!previewDataUrl || isProcessing}
-                  className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                    showBubbleBoxes
-                      ? 'bg-[#1E222D] border-[#E2E8F0] text-white'
-                      : 'bg-[#0D0F14] border-[#252934] text-[#9CA3AF]'
-                  }`}
-                >
-                  <ScanSearch className="w-3.5 h-3.5" />
-                  <span>Kotak Balon ({mangaBubbles.length})</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={onToggleCompareOriginalManga}
-                  disabled={!previewDataUrl || isProcessing}
-                  className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                    compareOriginalManga
-                      ? 'bg-[#F1F5F9] border-[#F1F5F9] text-[#090A0D]'
-                      : 'bg-[#0D0F14] border-[#252934] text-[#CBD5E1]'
-                  }`}
-                >
-                  <Eye className="w-3.5 h-3.5" />
-                  <span>{compareOriginalManga ? 'Menampilkan Asli' : 'Bandingkan Asli'}</span>
-                </button>
-
-                {ignoredBubbleIds.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={onResetIgnoredBubbles}
-                    className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#0D0F14] border border-[#252934] text-xs font-semibold text-amber-300 hover:border-amber-400/50 cursor-pointer whitespace-nowrap"
-                  >
-                    Aktifkan Semua ({ignoredBubbleIds.length} dilewati)
-                  </button>
-                )}
-              </div>
-
-              {mangaBubbles.length > 0 && (
-                <p className="text-xs text-[#9CA3AF]">
-                  Ketuk kotak bernomor pada preview bila ingin melewati balon tertentu agar tidak ikut dihapus.
-                </p>
-              )}
-            </div>
-          )}
-        </div>
-
         {/* Background removal section */}
-        <div className="pt-4 border-t border-[#1E222D] flex flex-col gap-3">
+        <div className="pt-4 border-t border-[#1E222D] flex flex-col gap-3 mt-auto">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <Eraser className="w-4 h-4 text-[#E2E8F0] shrink-0" />
@@ -707,6 +532,7 @@ export const TabImport: React.FC<TabImportProps> = ({
           <span>{isProcessing ? 'Memproses Pemotongan...' : `Potong Gambar (${targetCount} Layer)`}</span>
         </button>
       </section>
+      </div>
     </div>
   );
 };

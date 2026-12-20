@@ -17,6 +17,7 @@ export interface CameraRigOptions {
   durationMs: number;
   orbitIntensity?: number; // 0.5..2.0
   baseDistance?: number; // default 3.8
+  shakeAmount?: number; // 0..1
 }
 
 export interface ProjectedNullSample {
@@ -43,14 +44,16 @@ export function evaluateCameraRigAt(
   const u = Math.max(0, Math.min(1, uRaw));
   const intensity = options.orbitIntensity ?? 1.0;
   const dist = options.baseDistance ?? 3.85;
+  const shake = Math.max(0, Math.min(1, options.shakeAmount ?? 0));
   const tMs = Math.round(u * options.durationMs);
+
+  let state: CameraKeyframeState;
 
   switch (options.preset) {
     case 'orbit360': {
-      // Smooth full 360 horizontal sweep with subtle vertical breathing
       const ease = smoothstep(0, 1, u);
       const theta = ease * Math.PI * 2;
-      return {
+      state = {
         tMs,
         posX: Math.sin(theta) * dist,
         posY: 0.28 + Math.sin(theta * 2) * 0.22 * intensity,
@@ -61,16 +64,16 @@ export function evaluateCameraRigAt(
         rollDeg: Math.sin(theta) * 5.5 * intensity,
         fovDeg: 42,
       };
+      break;
     }
 
     case 'crash_zoom': {
-      // Pull back subtly then snap-zoom toward the face with tilt impact
       const zCurve =
         u < 0.25
           ? dist + 0.65 * smoothstep(0, 0.25, u)
           : dist + 0.65 - (1.85 * intensity * 0.65 + 0.7) * Math.pow(smoothstep(0.25, 0.78, u), 0.75);
       const azimuth = Math.sin(u * Math.PI * 1.4) * 0.34 * intensity;
-      return {
+      state = {
         tMs,
         posX: Math.sin(azimuth) * Math.max(1.5, zCurve),
         posY: 0.18 + 0.22 * smoothstep(0.25, 0.8, u),
@@ -81,12 +84,12 @@ export function evaluateCameraRigAt(
         rollDeg: -8.5 * intensity * Math.sin(smoothstep(0.2, 0.85, u) * Math.PI),
         fovDeg: 46 - 10 * smoothstep(0.25, 0.85, u),
       };
+      break;
     }
 
     case 'whip_pan': {
-      // Dynamic lateral sweep (arc -65deg -> +65deg) across character depth stack
       const swing = Math.sin((u - 0.5) * Math.PI) * 1.15 * intensity;
-      return {
+      state = {
         tMs,
         posX: Math.sin(swing) * dist,
         posY: 0.15 + Math.cos(u * Math.PI * 2) * 0.18,
@@ -97,12 +100,12 @@ export function evaluateCameraRigAt(
         rollDeg: Math.cos(u * Math.PI) * 11 * intensity,
         fovDeg: 45 + Math.sin(u * Math.PI) * 6,
       };
+      break;
     }
 
     case 'dutch_drift': {
-      // Slow moody diagonal parallax drift + oblique cinema horizon tilt
       const angle = (u - 0.5) * 0.75 * intensity;
-      return {
+      state = {
         tMs,
         posX: Math.sin(angle) * (dist * 0.92),
         posY: 0.05 + u * 0.35 * intensity,
@@ -113,11 +116,66 @@ export function evaluateCameraRigAt(
         rollDeg: (-12 + u * 24) * intensity,
         fovDeg: 40 + u * 4,
       };
+      break;
+    }
+
+    case 'helix_rise': {
+      // Rising corkscrew hero reveal from shoes up to eyes
+      const ease = smoothstep(0, 1, u);
+      const theta = ease * Math.PI * 2;
+      const radius = dist * (0.98 - 0.24 * ease);
+      state = {
+        tMs,
+        posX: Math.sin(theta) * radius * Math.min(1.3, intensity),
+        posY: -0.95 + ease * 1.65,
+        posZ: Math.cos(theta) * radius,
+        lookX: 0,
+        lookY: -0.35 + ease * 0.65,
+        lookZ: 0,
+        rollDeg: Math.sin(theta) * 6 * intensity,
+        fovDeg: 46 - ease * 8,
+      };
+      break;
+    }
+
+    case 'figure_eight': {
+      // Smooth infinity parallax loop keeping hero locked center
+      const t = u * Math.PI * 2;
+      state = {
+        tMs,
+        posX: Math.sin(t) * 1.85 * intensity,
+        posY: 0.18 + Math.sin(t * 2) * 0.48 * intensity,
+        posZ: dist - Math.cos(t * 2) * 0.35,
+        lookX: 0,
+        lookY: 0.1,
+        lookZ: 0,
+        rollDeg: Math.sin(t) * 4.5 * intensity,
+        fovDeg: 42 + Math.cos(t * 2) * 2.5,
+      };
+      break;
+    }
+
+    case 'vertigo_dolly': {
+      // Classic Hitchcock dolly-zoom: move closer while widening FOV (or vice versa)
+      const wave = Math.sin(u * Math.PI);
+      const z = dist + 0.9 - wave * 2.0 * Math.min(1.3, intensity);
+      state = {
+        tMs,
+        posX: Math.sin(u * Math.PI * 2) * 0.22 * intensity,
+        posY: 0.16 + wave * 0.12,
+        posZ: Math.max(1.45, z),
+        lookX: 0,
+        lookY: 0.12,
+        lookZ: 0,
+        rollDeg: Math.sin(u * Math.PI * 2) * 3.5 * intensity,
+        fovDeg: 32 + wave * 28,
+      };
+      break;
     }
 
     case 'manual':
     default:
-      return {
+      state = {
         tMs,
         posX: 0,
         posY: 0.22,
@@ -128,7 +186,18 @@ export function evaluateCameraRigAt(
         rollDeg: 0,
         fovDeg: 42,
       };
+      break;
   }
+
+  if (shake > 0.001) {
+    const trauma = shake * shake;
+    const f = u * 48;
+    state.posX += Math.sin(f * 1.7 + 0.3) * 0.12 * trauma;
+    state.posY += Math.cos(f * 2.3 + 1.1) * 0.1 * trauma;
+    state.rollDeg += Math.sin(f * 3.1 + 0.7) * 4.2 * trauma;
+  }
+
+  return state;
 }
 
 /**
@@ -228,6 +297,7 @@ export interface CameraXmlExportOptions {
   sceneHeight?: number;
   sampleFps?: number;
   orbitIntensity?: number;
+  shakeAmount?: number;
   titleLabel?: string;
 }
 
@@ -260,6 +330,7 @@ export function generateCameraTrackAlightMotionXML(
       preset: opts.preset,
       durationMs,
       orbitIntensity: opts.orbitIntensity ?? 1.0,
+      shakeAmount: opts.shakeAmount ?? 0,
     });
     samples.push(projectCameraStateToAlightMotionNull(camState, width, height));
   }

@@ -1,10 +1,50 @@
 import type { GroupId, LayerMetadata } from './types';
 
-export type StagePresetId = 'neon_rain' | 'obsidian_glass' | 'crystal_void' | 'cyber_grid';
+export type StagePresetId =
+  | 'neon_rain'
+  | 'obsidian_glass'
+  | 'crystal_void'
+  | 'cyber_grid'
+  | 'torii_eclipse'
+  | 'sakura_shrine'
+  | 'studio_cyc';
 export type ShatterMode = 'off' | 'explode' | 'origami' | 'crystal';
-export type ShaderPresetId = 'original' | 'chrome' | 'hologram' | 'fresnel';
-export type CameraPresetId = 'manual' | 'orbit360' | 'crash_zoom' | 'whip_pan' | 'dutch_drift';
-export type ProceduralPropId = 'none' | 'katana' | 'wings' | 'rune_ring';
+export type ShaderPresetId =
+  | 'original'
+  | 'chrome'
+  | 'hologram'
+  | 'fresnel'
+  | 'gold_chrome'
+  | 'cel_toon'
+  | 'thermal'
+  | 'xray_ghost';
+export type CameraPresetId =
+  | 'manual'
+  | 'orbit360'
+  | 'crash_zoom'
+  | 'whip_pan'
+  | 'dutch_drift'
+  | 'helix_rise'
+  | 'figure_eight'
+  | 'vertigo_dolly';
+export type ProceduralPropId =
+  | 'none'
+  | 'katana'
+  | 'wings'
+  | 'rune_ring'
+  | 'cyber_throne'
+  | 'floating_swords'
+  | 'holo_wings_arc';
+export type AuraModeId = 'none' | 'ember' | 'sakura' | 'matrix' | 'lightning';
+export type IdleMotionId = 'none' | 'breathe' | 'float' | 'sway';
+export type ColorGradeId = 'none' | 'warm' | 'cool' | 'cyber' | 'noir';
+export type LightingPresetId =
+  | 'dual_neon'
+  | 'sunset_rim'
+  | 'ice_studio'
+  | 'toxic_cyber'
+  | 'blood_moon'
+  | 'monochrome';
 
 export interface StagePresetInfo {
   id: StagePresetId;
@@ -15,6 +55,25 @@ export interface StagePresetInfo {
   fogDensity: number;
   floorHex: string;
   accentHex: string;
+}
+
+export interface LightingPresetInfo {
+  id: LightingPresetId;
+  label: string;
+  keyHex: string;
+  keyIntensity: number;
+  keyAngleDeg: number;
+  rimHex: string;
+  rimIntensity: number;
+  rimAngleDeg: number;
+}
+
+export interface ColorGradeInfo {
+  id: ColorGradeId;
+  label: string;
+  cssFilter: string;
+  tintHex: string;
+  tintOpacity: number;
 }
 
 export const STAGE_PRESETS: StagePresetInfo[] = [
@@ -57,6 +116,131 @@ export const STAGE_PRESETS: StagePresetInfo[] = [
     fogDensity: 0.09,
     floorHex: '#091524',
     accentHex: '#38BDF8',
+  },
+  {
+    id: 'torii_eclipse',
+    label: 'Torii Gerhana',
+    desc: 'Gerbang Torii merah & cincin gerhana bulan darah dramatis.',
+    bgHex: '#0B0407',
+    fogHex: '#13060B',
+    fogDensity: 0.078,
+    floorHex: '#1A0B10',
+    accentHex: '#EF4444',
+  },
+  {
+    id: 'sakura_shrine',
+    label: 'Kuil Sakura',
+    desc: 'Langit senja ungu gelap dengan kelopak sakura & lentera.',
+    bgHex: '#0C0714',
+    fogHex: '#180E24',
+    fogDensity: 0.068,
+    floorHex: '#1C1427',
+    accentHex: '#F472B6',
+  },
+  {
+    id: 'studio_cyc',
+    label: 'Studio Cyc',
+    desc: 'Latar studio abu-putih bersih untuk showcase figurin komersial.',
+    bgHex: '#1E2430',
+    fogHex: '#242B3A',
+    fogDensity: 0.045,
+    floorHex: '#2E3647',
+    accentHex: '#F8FAFC',
+  },
+];
+
+export const LIGHTING_PRESETS: LightingPresetInfo[] = [
+  {
+    id: 'dual_neon',
+    label: 'Dual Neon',
+    keyHex: '#00f2ff',
+    keyIntensity: 24,
+    keyAngleDeg: 45,
+    rimHex: '#ff0055',
+    rimIntensity: 26,
+    rimAngleDeg: -135,
+  },
+  {
+    id: 'sunset_rim',
+    label: 'Sunset Rim',
+    keyHex: '#fb923c',
+    keyIntensity: 28,
+    keyAngleDeg: 60,
+    rimHex: '#7c3aed',
+    rimIntensity: 24,
+    rimAngleDeg: -145,
+  },
+  {
+    id: 'ice_studio',
+    label: 'Ice Studio',
+    keyHex: '#e0f2fe',
+    keyIntensity: 26,
+    keyAngleDeg: 35,
+    rimHex: '#38bdf8',
+    rimIntensity: 22,
+    rimAngleDeg: -155,
+  },
+  {
+    id: 'toxic_cyber',
+    label: 'Toxic Cyber',
+    keyHex: '#a3e635',
+    keyIntensity: 25,
+    keyAngleDeg: 50,
+    rimHex: '#06b6d4',
+    rimIntensity: 26,
+    rimAngleDeg: -125,
+  },
+  {
+    id: 'blood_moon',
+    label: 'Blood Moon',
+    keyHex: '#ef4444',
+    keyIntensity: 30,
+    keyAngleDeg: 25,
+    rimHex: '#9f1239',
+    rimIntensity: 28,
+    rimAngleDeg: -160,
+  },
+  {
+    id: 'monochrome',
+    label: 'Monochrome',
+    keyHex: '#f8fafc',
+    keyIntensity: 26,
+    keyAngleDeg: 40,
+    rimHex: '#64748b',
+    rimIntensity: 18,
+    rimAngleDeg: -140,
+  },
+];
+
+export const COLOR_GRADE_PRESETS: ColorGradeInfo[] = [
+  { id: 'none', label: 'Netral', cssFilter: 'none', tintHex: '#000000', tintOpacity: 0 },
+  {
+    id: 'warm',
+    label: 'Warm Film',
+    cssFilter: 'contrast(1.06) saturate(1.12) sepia(0.14)',
+    tintHex: '#f59e0b',
+    tintOpacity: 0.08,
+  },
+  {
+    id: 'cool',
+    label: 'Cold Steel',
+    cssFilter: 'contrast(1.08) saturate(0.92) hue-rotate(-6deg)',
+    tintHex: '#38bdf8',
+    tintOpacity: 0.09,
+  },
+  {
+    id: 'cyber',
+    label: 'Cyber Pop',
+    cssFilter: 'contrast(1.14) saturate(1.28)',
+    tintHex: '#ec4899',
+    tintOpacity: 0.07,
+  },
+  {
+    id: 'noir',
+    label: 'Noir B&W',
+    cssFilter: 'grayscale(1) contrast(1.22)',
+    tintHex: '#0f172a',
+    tintOpacity: 0.06,
   },
 ];
 
@@ -279,4 +463,106 @@ export function generateNormalMapFromRgba(
   }
 
   return out;
+}
+
+export interface BeatPulseState {
+  pulse: number; // 0..1 sharp kick envelope
+  zKick: number; // multiplier addition for zSpread
+  lightBoost: number; // multiplier addition for point lights
+  scaleKick: number; // subtle ring/halo bump
+}
+
+/**
+ * Deterministic BPM beat pulse envelope (sharp attack, smooth exponential decay)
+ * for AMV drop syncing without requiring microphone/audio permissions.
+ */
+export function evaluateBeatPulse(elapsedSec: number, bpm: number, enabled: boolean): BeatPulseState {
+  if (!enabled || bpm <= 0) {
+    return { pulse: 0, zKick: 0, lightBoost: 0, scaleKick: 0 };
+  }
+  const safeBpm = Math.max(60, Math.min(200, bpm));
+  const beatsPerSec = safeBpm / 60;
+  const phase = ((elapsedSec * beatsPerSec) % 1 + 1) % 1;
+  const pulse = Math.pow(Math.max(0, 1 - phase), 3.4);
+  return {
+    pulse,
+    zKick: pulse * 0.42,
+    lightBoost: pulse * 0.65,
+    scaleKick: pulse * 0.08,
+  };
+}
+
+export interface IdleMotionOffset {
+  dx: number;
+  dy: number;
+  dz: number;
+  rz: number;
+}
+
+/**
+ * Computes subtle anatomical idle breathing/floating/sway offsets per 80-layer slice.
+ */
+export function computeLayerIdleMotionOffset(
+  group: GroupId,
+  elapsedSec: number,
+  index: number,
+  mode: IdleMotionId
+): IdleMotionOffset {
+  if (mode === 'none') {
+    return { dx: 0, dy: 0, dz: 0, rz: 0 };
+  }
+  const phase = elapsedSec * (mode === 'breathe' ? 2.1 : mode === 'float' ? 1.45 : 1.7);
+
+  if (mode === 'breathe') {
+    // Upper torso/head/bangs rise gently; feet stay planted
+    const weight =
+      group === 'G' ? 0.0 : group === 'E' ? 0.45 : group === 'F' ? 0.65 : group === 'C' ? 0.85 : group === 'B' ? 0.9 : 1.0;
+    const wave = Math.sin(phase - (index % 5) * 0.12);
+    return {
+      dx: 0,
+      dy: wave * 0.028 * weight,
+      dz: wave * 0.024 * weight,
+      rz: 0,
+    };
+  }
+
+  if (mode === 'float') {
+    const wave = Math.sin(phase + (group === 'A' || group === 'D' ? 0.55 : 0));
+    return {
+      dx: Math.sin(phase * 0.7) * 0.03,
+      dy: wave * 0.085 + (group === 'A' || group === 'D' ? Math.sin(phase * 1.4 + index * 0.15) * 0.015 : 0),
+      dz: Math.cos(phase * 0.8) * 0.03,
+      rz: Math.sin(phase * 0.6) * 0.025,
+    };
+  }
+
+  // 'sway': gentle breeze across hair & arms
+  const swayWeight =
+    group === 'D' ? 1.0 : group === 'A' ? 0.95 : group === 'F' ? 0.55 : group === 'G' ? 0.0 : 0.3;
+  return {
+    dx: Math.sin(phase + index * 0.08) * 0.042 * swayWeight,
+    dy: Math.abs(Math.sin(phase * 0.5)) * 0.012 * swayWeight,
+    dz: Math.cos(phase + index * 0.1) * 0.028 * swayWeight,
+    rz: Math.sin(phase * 0.9) * 0.04 * swayWeight,
+  };
+}
+
+/**
+ * Computes horizontal deck-of-cards fan offset (X and Z arch) for inspecting 80 sliced layers.
+ */
+export function computeLayerFanSpreadOffset(
+  index: number,
+  total: number,
+  fanAmount: number
+): { dx: number; dz: number; ry: number } {
+  const f = Math.max(0, Math.min(2, fanAmount));
+  if (f <= 0.001 || total <= 1) {
+    return { dx: 0, dz: 0, ry: 0 };
+  }
+  const t = index / (total - 1) - 0.5; // -0.5..0.5
+  return {
+    dx: t * 3.1 * f,
+    dz: (0.25 - t * t) * 0.8 * f,
+    ry: -t * 0.42 * f,
+  };
 }

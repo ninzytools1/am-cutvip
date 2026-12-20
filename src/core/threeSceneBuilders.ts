@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   STAGE_PRESETS,
   generateNormalMapFromRgba,
+  type AuraModeId,
   type ProceduralPropId,
   type ShaderPresetId,
   type StagePresetId,
@@ -12,6 +13,10 @@ export interface StageBuildResult {
   instancedParticles: THREE.InstancedMesh | null;
   particleVelocities: Float32Array;
   particleBounds: { spreadX: number; minY: number; maxY: number; spreadZ: number };
+  floorMat: THREE.MeshStandardMaterial;
+  floorGrid: THREE.GridHelper;
+  baseFogDensity: number;
+  fogHex: string;
   updateParticles: (dt: number, elapsed: number) => void;
   dispose: () => void;
 }
@@ -92,9 +97,20 @@ export function buildStageEnvironment(
   group.add(rimMesh);
   disposables.push(rimGeo, rimMat);
 
+  // Optional perspective floor grid (togglable in real time for every stage)
+  const floorGrid = new THREE.GridHelper(
+    24,
+    36,
+    preset.accentHex,
+    presetId === 'studio_cyc' ? '#475569' : '#15253B'
+  );
+  floorGrid.position.y = -1.336;
+  floorGrid.visible = presetId === 'cyber_grid';
+  group.add(floorGrid);
+  disposables.push(floorGrid);
+
   // Preset-specific architectural props
   if (presetId === 'neon_rain') {
-    // Twin alley neon light monoliths framing depth behind character
     const pillarGeo = new THREE.BoxGeometry(0.12, 4.6, 0.14);
     const frameGeo = new THREE.BoxGeometry(0.18, 4.75, 0.18);
     const cyanMat = new THREE.MeshStandardMaterial({
@@ -129,11 +145,6 @@ export function buildStageEnvironment(
       housing.position.set(o.x, 0.95, o.z - 0.1);
       group.add(housing, strip);
     }
-  } else if (presetId === 'cyber_grid') {
-    const grid = new THREE.GridHelper(24, 36, preset.accentHex, '#15253B');
-    grid.position.y = -1.335;
-    group.add(grid);
-    disposables.push(grid);
   } else if (presetId === 'obsidian_glass') {
     const outerRingGeo = new THREE.RingGeometry(2.15, 2.22, 64);
     outerRingGeo.rotateX(-Math.PI / 2);
@@ -149,6 +160,119 @@ export function buildStageEnvironment(
     outerRing.position.y = -1.325;
     group.add(outerRing);
     disposables.push(outerRingGeo, outerMat);
+  } else if (presetId === 'torii_eclipse') {
+    // Crimson Torii gate framing character + blood eclipse ring behind
+    const redMat = new THREE.MeshStandardMaterial({
+      color: '#991b1b',
+      roughness: 0.38,
+      metalness: 0.2,
+    });
+    const blackLacquerMat = new THREE.MeshStandardMaterial({
+      color: '#111827',
+      roughness: 0.22,
+      metalness: 0.65,
+    });
+    const eclipseRingMat = new THREE.MeshStandardMaterial({
+      color: '#ef4444',
+      emissive: '#ef4444',
+      emissiveIntensity: 1.8,
+      roughness: 0.2,
+    });
+    const eclipseCoreMat = new THREE.MeshBasicMaterial({ color: '#090305' });
+
+    const pillarGeo = new THREE.CylinderGeometry(0.14, 0.17, 3.9, 16);
+    const baseGeo = new THREE.CylinderGeometry(0.24, 0.26, 0.32, 16);
+    const kasagiGeo = new THREE.BoxGeometry(4.4, 0.2, 0.32);
+    const capGeo = new THREE.BoxGeometry(4.75, 0.1, 0.38);
+    const nukiGeo = new THREE.BoxGeometry(3.75, 0.14, 0.2);
+    const moonDiscGeo = new THREE.CircleGeometry(1.48, 48);
+    const moonHaloGeo = new THREE.RingGeometry(1.45, 1.56, 48);
+
+    const leftP = new THREE.Mesh(pillarGeo, redMat);
+    leftP.position.set(-1.55, 0.6, -2.1);
+    const rightP = new THREE.Mesh(pillarGeo, redMat);
+    rightP.position.set(1.55, 0.6, -2.1);
+    const leftBase = new THREE.Mesh(baseGeo, blackLacquerMat);
+    leftBase.position.set(-1.55, -1.2, -2.1);
+    const rightBase = new THREE.Mesh(baseGeo, blackLacquerMat);
+    rightBase.position.set(1.55, -1.2, -2.1);
+    const kasagi = new THREE.Mesh(kasagiGeo, redMat);
+    kasagi.position.set(0, 2.55, -2.1);
+    const cap = new THREE.Mesh(capGeo, blackLacquerMat);
+    cap.position.set(0, 2.7, -2.1);
+    const nuki = new THREE.Mesh(nukiGeo, redMat);
+    nuki.position.set(0, 2.0, -2.1);
+    const moonDisc = new THREE.Mesh(moonDiscGeo, eclipseCoreMat);
+    moonDisc.position.set(0, 0.72, -3.6);
+    const moonHalo = new THREE.Mesh(moonHaloGeo, eclipseRingMat);
+    moonHalo.position.set(0, 0.72, -3.58);
+
+    group.add(leftP, rightP, leftBase, rightBase, kasagi, cap, nuki, moonDisc, moonHalo);
+    disposables.push(
+      redMat,
+      blackLacquerMat,
+      eclipseRingMat,
+      eclipseCoreMat,
+      pillarGeo,
+      baseGeo,
+      kasagiGeo,
+      capGeo,
+      nukiGeo,
+      moonDiscGeo,
+      moonHaloGeo
+    );
+  } else if (presetId === 'sakura_shrine') {
+    // Stone lantern posts flanking character + pink moon arch
+    const stoneMat = new THREE.MeshStandardMaterial({
+      color: '#475569',
+      roughness: 0.85,
+      metalness: 0.08,
+    });
+    const lanternGlowMat = new THREE.MeshStandardMaterial({
+      color: '#fbcfe8',
+      emissive: '#f472b6',
+      emissiveIntensity: 1.4,
+      roughness: 0.3,
+    });
+    const postGeo = new THREE.CylinderGeometry(0.11, 0.14, 1.35, 8);
+    const boxGeo = new THREE.BoxGeometry(0.32, 0.34, 0.32);
+    const roofGeo = new THREE.ConeGeometry(0.38, 0.24, 4);
+    roofGeo.rotateY(Math.PI / 4);
+    const archGeo = new THREE.TorusGeometry(2.15, 0.04, 10, 64, Math.PI);
+    const archMat = new THREE.MeshStandardMaterial({
+      color: '#f472b6',
+      emissive: '#db2777',
+      emissiveIntensity: 1.0,
+      roughness: 0.25,
+    });
+
+    for (const side of [-1, 1]) {
+      const post = new THREE.Mesh(postGeo, stoneMat);
+      post.position.set(side * 2.15, -0.68, -1.75);
+      const glow = new THREE.Mesh(boxGeo, lanternGlowMat);
+      glow.position.set(side * 2.15, 0.15, -1.75);
+      const roof = new THREE.Mesh(roofGeo, stoneMat);
+      roof.position.set(side * 2.15, 0.44, -1.75);
+      group.add(post, glow, roof);
+    }
+    const arch = new THREE.Mesh(archGeo, archMat);
+    arch.position.set(0, -1.25, -2.85);
+    group.add(arch);
+    disposables.push(stoneMat, lanternGlowMat, postGeo, boxGeo, roofGeo, archGeo, archMat);
+  } else if (presetId === 'studio_cyc') {
+    // Smooth curved cyclorama backdrop wall for commercial figurine showcase
+    const backWallGeo = new THREE.CylinderGeometry(7.2, 7.2, 7.5, 40, 1, true, Math.PI * 0.65, Math.PI * 0.7);
+    const backWallMat = new THREE.MeshStandardMaterial({
+      color: '#2b3344',
+      roughness: 0.88,
+      metalness: 0.05,
+      side: THREE.BackSide,
+    });
+    const backWall = new THREE.Mesh(backWallGeo, backWallMat);
+    backWall.position.set(0, 2.35, -1.4);
+    backWall.rotation.y = Math.PI;
+    group.add(backWall);
+    disposables.push(backWallGeo, backWallMat);
   }
 
   // InstancedMesh particle layer (1 draw call!)
@@ -263,6 +387,10 @@ export function buildStageEnvironment(
     instancedParticles,
     particleVelocities: velocities,
     particleBounds: bounds,
+    floorMat,
+    floorGrid,
+    baseFogDensity: preset.fogDensity,
+    fogHex: preset.fogHex,
     updateParticles,
     dispose: () => {
       scene.remove(group);
@@ -457,6 +585,129 @@ export function buildProceduralProp(propId: ProceduralPropId): {
     group.add(m1, m2, m3);
     group.position.set(0, -0.22, 0);
     disposables.push(t1, t2, t3, gemGeo);
+  } else if (propId === 'cyber_throne') {
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: '#111827',
+      metalness: 0.85,
+      roughness: 0.28,
+    });
+    const accentMat = new THREE.MeshStandardMaterial({
+      color: '#00f2ff',
+      emissive: '#00f2ff',
+      emissiveIntensity: 1.1,
+      roughness: 0.22,
+    });
+    const cushionMat = new THREE.MeshStandardMaterial({
+      color: '#1f2937',
+      metalness: 0.1,
+      roughness: 0.72,
+    });
+    const plinthGeo = new THREE.BoxGeometry(1.5, 0.22, 1.0);
+    const seatGeo = new THREE.BoxGeometry(1.15, 0.26, 0.72);
+    const backGeo = new THREE.BoxGeometry(1.05, 1.85, 0.16);
+    const wingGeo = new THREE.BoxGeometry(0.18, 2.25, 0.22);
+    const armGeo = new THREE.BoxGeometry(0.18, 0.12, 0.65);
+    const trimGeo = new THREE.BoxGeometry(0.05, 1.95, 0.05);
+
+    const plinth = new THREE.Mesh(plinthGeo, bodyMat);
+    plinth.position.set(0, -1.22, -0.62);
+    const seat = new THREE.Mesh(seatGeo, cushionMat);
+    seat.position.set(0, -0.96, -0.58);
+    const back = new THREE.Mesh(backGeo, bodyMat);
+    back.position.set(0, -0.02, -0.94);
+
+    group.add(plinth, seat, back);
+    for (const side of [-1, 1]) {
+      const sidePillar = new THREE.Mesh(wingGeo, bodyMat);
+      sidePillar.position.set(side * 0.62, 0.1, -0.92);
+      sidePillar.rotation.z = side * -0.14;
+      const trim = new THREE.Mesh(trimGeo, accentMat);
+      trim.position.set(side * 0.52, 0.06, -0.8);
+      trim.rotation.z = side * -0.14;
+      const arm = new THREE.Mesh(armGeo, bodyMat);
+      arm.position.set(side * 0.62, -0.65, -0.58);
+      group.add(sidePillar, trim, arm);
+    }
+    disposables.push(bodyMat, accentMat, cushionMat, plinthGeo, seatGeo, backGeo, wingGeo, armGeo, trimGeo);
+  } else if (propId === 'floating_swords') {
+    const steelMat = new THREE.MeshPhysicalMaterial({
+      color: '#f1f5f9',
+      metalness: 0.96,
+      roughness: 0.12,
+      clearcoat: 1.0,
+    });
+    const hiltMat = new THREE.MeshStandardMaterial({
+      color: '#1e293b',
+      metalness: 0.85,
+      roughness: 0.35,
+    });
+    const glowMat = new THREE.MeshStandardMaterial({
+      color: '#ff0055',
+      emissive: '#ff0055',
+      emissiveIntensity: 1.35,
+      roughness: 0.2,
+    });
+
+    const bladeGeo = new THREE.BoxGeometry(0.065, 1.05, 0.02);
+    const tipGeo = new THREE.ConeGeometry(0.048, 0.24, 4);
+    tipGeo.rotateY(Math.PI / 4);
+    const guardGeo = new THREE.BoxGeometry(0.24, 0.045, 0.055);
+    const gripGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.26, 8);
+    const count = 6;
+    for (let i = 0; i < count; i++) {
+      const sword = new THREE.Group();
+      const b = new THREE.Mesh(bladeGeo, steelMat);
+      b.position.y = 0.24;
+      const tip = new THREE.Mesh(tipGeo, glowMat);
+      tip.position.y = 0.88;
+      const g = new THREE.Mesh(guardGeo, hiltMat);
+      g.position.y = -0.3;
+      const grip = new THREE.Mesh(gripGeo, hiltMat);
+      grip.position.y = -0.45;
+      sword.add(b, tip, g, grip);
+
+      const angle = ((i / count) - 0.5) * Math.PI * 1.15;
+      sword.position.set(Math.sin(angle) * 1.28, 0.15 + Math.cos(angle) * 0.55, -0.78 - Math.abs(i - 2.5) * 0.06);
+      sword.rotation.z = -angle * 0.92;
+      group.add(sword);
+    }
+    disposables.push(steelMat, hiltMat, glowMat, bladeGeo, tipGeo, guardGeo, gripGeo);
+  } else if (propId === 'holo_wings_arc') {
+    const arcMat = new THREE.MeshStandardMaterial({
+      color: '#38bdf8',
+      emissive: '#0284c7',
+      emissiveIntensity: 1.25,
+      roughness: 0.18,
+      metalness: 0.5,
+      transparent: true,
+      opacity: 0.85,
+    });
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: '#fbbf24',
+      emissive: '#d97706',
+      emissiveIntensity: 0.8,
+      metalness: 0.92,
+      roughness: 0.16,
+    });
+    const ringOuter = new THREE.TorusGeometry(1.45, 0.022, 10, 64, Math.PI * 1.25);
+    const ringInner = new THREE.TorusGeometry(1.22, 0.014, 10, 64, Math.PI * 1.15);
+    const mOuter = new THREE.Mesh(ringOuter, goldMat);
+    mOuter.position.set(0, 0.16, -0.85);
+    mOuter.rotation.z = -Math.PI * 0.125;
+    const mInner = new THREE.Mesh(ringInner, arcMat);
+    mInner.position.set(0, 0.16, -0.82);
+    mInner.rotation.z = -Math.PI * 0.075;
+    const shardGeo = new THREE.OctahedronGeometry(0.08, 0);
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 7) * Math.PI * 1.1 - Math.PI * 0.05;
+      const shard = new THREE.Mesh(shardGeo, i % 2 === 0 ? goldMat : arcMat);
+      shard.position.set(Math.cos(ang) * 1.38, 0.16 + Math.sin(ang) * 1.38, -0.83);
+      shard.scale.set(0.65, 2.2, 0.65);
+      shard.rotation.z = ang - Math.PI / 2;
+      group.add(shard);
+    }
+    group.add(mOuter, mInner);
+    disposables.push(arcMat, goldMat, ringOuter, ringInner, shardGeo);
   }
 
   return {
@@ -647,6 +898,46 @@ export function applyInstantShaderMode(
     mat.transparent = false;
     mat.opacity = 1.0;
     mat.envMapIntensity = 2.0;
+  } else if (mode === 'gold_chrome') {
+    mat.color.set('#f5c542');
+    mat.metalness = 0.96;
+    mat.roughness = 0.14;
+    mat.clearcoat = 1.0;
+    mat.emissive.set('#451a03');
+    mat.emissiveIntensity = 0.18;
+    mat.transparent = false;
+    mat.opacity = 1.0;
+    mat.envMapIntensity = 2.25;
+  } else if (mode === 'cel_toon') {
+    mat.color.set('#ffffff');
+    mat.metalness = 0.0;
+    mat.roughness = 0.88;
+    mat.clearcoat = 0.0;
+    mat.emissive.set('#1e293b');
+    mat.emissiveIntensity = 0.16;
+    mat.transparent = false;
+    mat.opacity = 1.0;
+    mat.envMapIntensity = 0.45;
+  } else if (mode === 'thermal') {
+    mat.color.set('#fb7185');
+    mat.metalness = 0.45;
+    mat.roughness = 0.22;
+    mat.clearcoat = 0.8;
+    mat.emissive.set('#ea580c');
+    mat.emissiveIntensity = 0.65;
+    mat.transparent = false;
+    mat.opacity = 1.0;
+    mat.envMapIntensity = 1.5;
+  } else if (mode === 'xray_ghost') {
+    mat.color.set('#38bdf8');
+    mat.metalness = 0.1;
+    mat.roughness = 0.25;
+    mat.clearcoat = 0.5;
+    mat.emissive.set('#0284c7');
+    mat.emissiveIntensity = 0.88;
+    mat.transparent = true;
+    mat.opacity = 0.52;
+    mat.envMapIntensity = 1.4;
   } else if (mode === 'hologram') {
     mat.color.set(accentHex);
     mat.metalness = 0.25;
@@ -681,4 +972,222 @@ export function applyInstantShaderMode(
     mat.envMapIntensity = 1.1;
   }
   mat.needsUpdate = true;
+}
+
+/**
+ * 1-draw-call InstancedMesh volumetric aura particles around the character.
+ */
+export function buildAuraParticles(mode: AuraModeId): {
+  group: THREE.Group;
+  update: (dt: number, elapsed: number) => void;
+  dispose: () => void;
+} {
+  const group = new THREE.Group();
+  group.name = `FX_Aura_${mode}`;
+  if (mode === 'none') {
+    return { group, update: () => {}, dispose: () => {} };
+  }
+
+  const count = mode === 'lightning' ? 32 : 72;
+  const geo =
+    mode === 'sakura'
+      ? new THREE.PlaneGeometry(0.11, 0.07)
+      : mode === 'matrix'
+      ? new THREE.BoxGeometry(0.025, 0.26, 0.025)
+      : mode === 'lightning'
+      ? new THREE.CylinderGeometry(0.01, 0.01, 0.55, 4)
+      : new THREE.OctahedronGeometry(0.042, 0);
+
+  const color =
+    mode === 'ember'
+      ? '#fb923c'
+      : mode === 'sakura'
+      ? '#f9a8d4'
+      : mode === 'matrix'
+      ? '#22c55e'
+      : '#38bdf8';
+
+  const mat = new THREE.MeshStandardMaterial({
+    color,
+    emissive: color,
+    emissiveIntensity: mode === 'sakura' ? 0.65 : 1.55,
+    roughness: 0.2,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: mode === 'sakura' ? 0.88 : 0.92,
+  });
+
+  const mesh = new THREE.InstancedMesh(geo, mat, count);
+  mesh.frustumCulled = false;
+  const seeds = new Float32Array(count * 4); // radius, angle, y, speed
+  for (let i = 0; i < count; i++) {
+    const r = 0.85 + ((i * 0.37) % 1) * 1.1;
+    const a = (i / count) * Math.PI * 2;
+    const y = -1.25 + ((i * 0.61) % 1) * 2.8;
+    const spd = 0.45 + ((i * 0.29) % 1) * 0.85;
+    seeds[i * 4] = r;
+    seeds[i * 4 + 1] = a;
+    seeds[i * 4 + 2] = y;
+    seeds[i * 4 + 3] = spd;
+  }
+
+  const dummy = new THREE.Object3D();
+  group.add(mesh);
+
+  const update = (dt: number, elapsed: number) => {
+    for (let i = 0; i < count; i++) {
+      const base = i * 4;
+      const r = seeds[base];
+      let a = seeds[base + 1] + dt * (mode === 'lightning' ? 2.4 : 0.55) * seeds[base + 3];
+      let y = seeds[base + 2];
+
+      if (mode === 'ember') {
+        y += dt * 0.9 * seeds[base + 3];
+        if (y > 1.8) y = -1.25;
+      } else if (mode === 'sakura') {
+        y -= dt * 0.65 * seeds[base + 3];
+        if (y < -1.25) y = 1.9;
+      } else if (mode === 'matrix') {
+        y -= dt * 1.85 * seeds[base + 3];
+        if (y < -1.3) y = 1.95;
+      } else if (mode === 'lightning') {
+        y = -0.7 + Math.sin(elapsed * 9 + i * 2.1) * 0.95;
+      }
+
+      seeds[base + 1] = a;
+      seeds[base + 2] = y;
+
+      dummy.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+      if (mode === 'sakura') {
+        dummy.rotation.set(elapsed * 1.2 + i, a, elapsed * 0.8);
+      } else if (mode === 'lightning') {
+        dummy.rotation.set(Math.sin(elapsed * 16 + i) * 0.9, a, Math.cos(elapsed * 12 + i) * 0.9);
+      } else if (mode === 'matrix') {
+        dummy.rotation.set(0, a, 0);
+      } else {
+        dummy.rotation.set(elapsed + i, elapsed * 0.8, 0);
+      }
+      const s = mode === 'ember' ? 0.65 + Math.sin(elapsed * 4 + i) * 0.35 : 1;
+      dummy.scale.setScalar(s);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  };
+
+  return {
+    group,
+    update,
+    dispose: () => {
+      geo.dispose();
+      mat.dispose();
+    },
+  };
+}
+
+/**
+ * Radial anime speed-lines tunnel rushing around the scene (1 draw call).
+ */
+export function buildSpeedLinesFx(accentHex: string): {
+  group: THREE.Group;
+  update: (dt: number) => void;
+  dispose: () => void;
+} {
+  const group = new THREE.Group();
+  group.name = 'FX_SpeedLines';
+  const count = 48;
+  const geo = new THREE.BoxGeometry(0.025, 0.025, 2.2);
+  const mat = new THREE.MeshBasicMaterial({
+    color: accentHex,
+    transparent: true,
+    opacity: 0.62,
+  });
+  const mesh = new THREE.InstancedMesh(geo, mat, count);
+  mesh.frustumCulled = false;
+
+  const data = new Float32Array(count * 4);
+  for (let i = 0; i < count; i++) {
+    data[i * 4] = (i / count) * Math.PI * 2;
+    data[i * 4 + 1] = 1.9 + ((i * 0.37) % 1) * 1.4;
+    data[i * 4 + 2] = -6 + ((i * 0.71) % 1) * 10;
+    data[i * 4 + 3] = 8.5 + (i % 5) * 2.2;
+  }
+  const dummy = new THREE.Object3D();
+  group.add(mesh);
+
+  const update = (dt: number) => {
+    for (let i = 0; i < count; i++) {
+      const idx = i * 4;
+      const a = data[idx];
+      const r = data[idx + 1];
+      let z = data[idx + 2] + dt * data[idx + 3];
+      if (z > 4.5) z = -6.5;
+      data[idx + 2] = z;
+      dummy.position.set(Math.cos(a) * r, 0.14 + Math.sin(a) * r * 0.78, z);
+      dummy.rotation.set(0, 0, a);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  };
+
+  return {
+    group,
+    update,
+    dispose: () => {
+      geo.dispose();
+      mat.dispose();
+    },
+  };
+}
+
+/**
+ * Dual expanding energy shockwave rings pulsing behind the character.
+ */
+export function buildShockwaveFx(accentHex: string): {
+  group: THREE.Group;
+  update: (elapsed: number, beatBoost: number) => void;
+  dispose: () => void;
+} {
+  const group = new THREE.Group();
+  group.name = 'FX_Shockwave';
+  const geo = new THREE.TorusGeometry(0.65, 0.022, 8, 56);
+  const matA = new THREE.MeshBasicMaterial({
+    color: accentHex,
+    transparent: true,
+    opacity: 0.7,
+    depthWrite: false,
+  });
+  const matB = new THREE.MeshBasicMaterial({
+    color: '#ff0055',
+    transparent: true,
+    opacity: 0.6,
+    depthWrite: false,
+  });
+  const ringA = new THREE.Mesh(geo, matA);
+  const ringB = new THREE.Mesh(geo, matB);
+  ringA.position.set(0, 0.12, -0.55);
+  ringB.position.set(0, 0.12, -0.62);
+  group.add(ringA, ringB);
+
+  const update = (elapsed: number, beatBoost: number) => {
+    const pA = (elapsed * 0.75) % 1;
+    const pB = (elapsed * 0.75 + 0.5) % 1;
+    const sA = 0.65 + pA * 3.1 + beatBoost * 0.4;
+    const sB = 0.65 + pB * 3.1 + beatBoost * 0.4;
+    ringA.scale.setScalar(sA);
+    ringB.scale.setScalar(sB);
+    matA.opacity = (1 - pA) * 0.72;
+    matB.opacity = (1 - pB) * 0.62;
+  };
+
+  return {
+    group,
+    update,
+    dispose: () => {
+      geo.dispose();
+      matA.dispose();
+      matB.dispose();
+    },
+  };
 }

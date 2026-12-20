@@ -6,8 +6,14 @@ import {
   projectCameraStateToAlightMotionNull,
 } from './cameraRigSync';
 import {
+  COLOR_GRADE_PRESETS,
+  LIGHTING_PRESETS,
+  STAGE_PRESETS,
+  computeLayerFanSpreadOffset,
+  computeLayerIdleMotionOffset,
   computeLayerShatterTransform,
   computeLayerZDepth,
+  evaluateBeatPulse,
   generateNormalMapFromRgba,
 } from './depthStageMath';
 import { validateXML } from './validator';
@@ -64,7 +70,6 @@ test('generateNormalMapFromRgba produces valid linear tangent-space normals reac
   const w = 16;
   const h = 16;
   const rgba = new Uint8ClampedArray(w * h * 4);
-  // Left half dark line, right half bright highlight
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const o = (y * w + x) * 4;
@@ -78,26 +83,38 @@ test('generateNormalMapFromRgba produces valid linear tangent-space normals reac
   const normals = generateNormalMapFromRgba(rgba, w, h, 3.0);
   assert.equal(normals.length, w * h * 4);
 
-  // At the transition boundary x=8, nx should slope significantly away from neutral 128
   const edgeOffset = (8 * w + 8) * 4;
   assert.notEqual(normals[edgeOffset], 128, 'Sobel normal X must react across luminance gradient');
   assert.ok(normals[edgeOffset + 2] > 128, 'Normal Z must point outward (+Z)');
 });
 
-test('3D Camera Rig trajectories and Alight Motion XML Null Track stay synced & pass XML validation', () => {
-  for (const preset of ['orbit360', 'crash_zoom', 'whip_pan', 'dutch_drift'] as const) {
+test('All 7 camera rig trajectories + shake sync cleanly to valid Alight Motion XML', () => {
+  const presets = [
+    'orbit360',
+    'crash_zoom',
+    'whip_pan',
+    'dutch_drift',
+    'helix_rise',
+    'figure_eight',
+    'vertigo_dolly',
+  ] as const;
+
+  for (const preset of presets) {
     const start = evaluateCameraRigAt(0, { preset, durationMs: 4000 });
     const mid = evaluateCameraRigAt(0.5, { preset, durationMs: 4000 });
+    const shaken = evaluateCameraRigAt(0.5, { preset, durationMs: 4000, shakeAmount: 0.8 });
     const projMid = projectCameraStateToAlightMotionNull(mid, 1080, 1920);
     assert.ok(Number.isFinite(projMid.amX) && Number.isFinite(projMid.amY));
     assert.ok(projMid.scalePct > 0.2 && projMid.scalePct < 4.0);
     assert.notDeepEqual(start, mid, `Preset ${preset} should animate camera over time`);
+    assert.notEqual(shaken.rollDeg, mid.rollDeg, `Shake should perturb roll for ${preset}`);
 
     const xmlRes = generateCameraTrackAlightMotionXML({
       preset,
       durationMs: 4000,
       sceneWidth: 1080,
       sceneHeight: 1920,
+      shakeAmount: 0.35,
     });
     const check = validateXML(xmlRes.xml);
     assert.equal(check.valid, true, `Camera sync XML invalid for ${preset}: ${check.errorMessage}`);
@@ -105,4 +122,43 @@ test('3D Camera Rig trajectories and Alight Motion XML Null Track stay synced & 
     assert.ok(xmlRes.xml.includes('parent="9001"'));
     assert.ok(xmlRes.keyframeCount >= 30);
   }
+});
+
+test('Catalog presets include >=7 stages, >=6 lighting moods, and >=5 color grades', () => {
+  assert.ok(STAGE_PRESETS.length >= 7);
+  assert.ok(LIGHTING_PRESETS.length >= 6);
+  assert.ok(COLOR_GRADE_PRESETS.length >= 5);
+  for (const st of STAGE_PRESETS) {
+    assert.match(st.bgHex, /^#[0-9a-fA-F]{6}$/);
+    assert.ok(st.fogDensity > 0 && st.fogDensity < 0.2);
+  }
+  for (const lp of LIGHTING_PRESETS) {
+    assert.match(lp.keyHex, /^#[0-9a-fA-F]{6}$/);
+    assert.match(lp.rimHex, /^#[0-9a-fA-F]{6}$/);
+  }
+});
+
+test('Beat pulse reactor, idle parallax motion, and fan spread math behave deterministically', () => {
+  const offBeat = evaluateBeatPulse(0.1, 120, false);
+  assert.equal(offBeat.pulse, 0);
+  const hitBeat = evaluateBeatPulse(0.0, 120, true);
+  const decayBeat = evaluateBeatPulse(0.35, 120, true);
+  assert.ok(hitBeat.pulse > 0.9 && hitBeat.zKick > 0);
+  assert.ok(decayBeat.pulse < hitBeat.pulse);
+
+  const feetBreathe = computeLayerIdleMotionOffset('G', 1.2, 0, 'breathe');
+  const hairBreathe = computeLayerIdleMotionOffset('A', 1.2, 0, 'breathe');
+  assert.equal(feetBreathe.dy, 0, 'Feet should stay grounded during breathing');
+  assert.notEqual(hairBreathe.dy, 0, 'Upper layers should move smoothly during breathing');
+
+  const idleOff = computeLayerIdleMotionOffset('A', 1.2, 0, 'none');
+  assert.equal(idleOff.dx, 0);
+  assert.equal(idleOff.dy, 0);
+
+  const fanZero = computeLayerFanSpreadOffset(0, 80, 0);
+  assert.equal(fanZero.dx, 0);
+  const fanLeft = computeLayerFanSpreadOffset(0, 80, 1);
+  const fanRight = computeLayerFanSpreadOffset(79, 80, 1);
+  assert.ok(fanLeft.dx < 0 && fanRight.dx > 0);
+  assert.equal(Math.round((fanLeft.dx + fanRight.dx) * 1000), 0);
 });

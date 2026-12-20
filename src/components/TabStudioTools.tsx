@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
-import { Box, Eraser, Maximize2, Music } from 'lucide-react';
+import { Box, Clapperboard, Eraser, Maximize2, Music } from 'lucide-react';
 import type { SliceProject } from '../core/types';
 import { Tab3DStage } from './Tab3DStage';
 import { AutoLyricPanel } from './studio/AutoLyricPanel';
 import { MangaCleanerPanel } from './studio/MangaCleanerPanel';
 import { XmlResizerPanel } from './studio/XmlResizerPanel';
+import { NinzyStudioApp } from '../ninzy/ui/NinzyStudioApp';
 
-export type StudioToolId = 'resizer' | 'manga' | 'lyric' | 'stage3d';
+export type StudioToolId = 'resizer' | 'manga' | 'lyric' | 'stage3d' | 'ninzy3d';
 
 interface TabStudioToolsProps {
   currentProjectXml: string;
@@ -28,6 +29,7 @@ export const TabStudioTools: React.FC<TabStudioToolsProps> = ({
     { id: 'manga', label: 'Teks Manga', icon: Eraser },
     { id: 'lyric', label: 'Lirik XML', icon: Music },
     { id: 'stage3d', label: 'Panggung 3D', icon: Box },
+    { id: 'ninzy3d', label: 'NINZY 3D', icon: Clapperboard },
   ];
 
   return (
@@ -40,7 +42,7 @@ export const TabStudioTools: React.FC<TabStudioToolsProps> = ({
         <div
           role="tablist"
           aria-label="Pilih alat Studio AM"
-          className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-xl bg-[#0D0F14] border border-[#252934] md:min-w-[500px]"
+          className="grid grid-cols-2 sm:grid-cols-5 gap-1 p-1 rounded-xl bg-[#0D0F14] border border-[#252934] md:min-w-[610px]"
         >
           {tools.map((tool) => {
             const Icon = tool.icon;
@@ -53,7 +55,13 @@ export const TabStudioTools: React.FC<TabStudioToolsProps> = ({
                 aria-selected={selected}
                 onClick={() => setActiveTool(tool.id)}
                 className={`min-h-[42px] px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
-                  selected ? 'bg-[#F1F5F9] text-[#090A0D]' : 'text-[#9CA3AF] hover:text-white'
+                  tool.id === 'ninzy3d' ? 'col-span-2 sm:col-span-1 ' : ''
+                }${
+                  selected
+                    ? tool.id === 'ninzy3d'
+                      ? 'bg-[#8B5CF6] text-white'
+                      : 'bg-[#F1F5F9] text-[#090A0D]'
+                    : 'text-[#9CA3AF] hover:text-white'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -74,6 +82,7 @@ export const TabStudioTools: React.FC<TabStudioToolsProps> = ({
           onGoImport={onGoImport}
         />
       )}
+      {activeTool === 'ninzy3d' && <NinzyStudioApp />}
     </div>
   );
 };

@@ -463,9 +463,9 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#090A0D] text-[#F1F5F9] flex flex-col">
-      {/* Compact Sticky Top Bar (54px) — 3-Zone Contract */}
-      <header className="sticky top-0 z-30 h-[54px] bg-[#0D0F14]/95 backdrop-blur-md border-b border-[#252934]">
-        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-6">
+      {/* Compact Sticky Top Bar (54px + safe-area top) — 3-Zone Contract */}
+      <header className="sticky top-0 z-30 pt-safe bg-[#0D0F14]/95 backdrop-blur-md border-b border-[#252934]">
+        <div className="max-w-7xl mx-auto h-[54px] px-4 sm:px-6 flex items-center justify-between gap-6">
           <div className="flex items-center gap-2.5 shrink-0">
             <img
               src="/assets/aistudio/file_00000000fd488211b7840461f118c831_ea15bcf5.png"
