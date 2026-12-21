@@ -4,8 +4,10 @@ import {
   NinzyKeyframe,
   NinzyLightProps,
   NinzyMaterial,
+  NinzyModifiers,
   NinzyProject,
   NinzySceneNode,
+  NinzyText3DProps,
   NinzyTrackProperty,
   NinzyTransform,
   Vec3,
@@ -22,6 +24,8 @@ export type NinzyCommand =
   | { type: 'SET_TRANSFORM'; nodeId: string; transform: Partial<NinzyTransform> }
   | { type: 'SET_MATERIAL'; nodeId: string; material: Partial<NinzyMaterial> }
   | { type: 'SET_LIGHT'; nodeId: string; light: Partial<NinzyLightProps> }
+  | { type: 'SET_TEXT3D'; nodeId: string; text3d: Partial<NinzyText3DProps> }
+  | { type: 'SET_MODIFIERS'; nodeId: string; modifiers: Partial<NinzyModifiers> }
   | {
       type: 'UPSERT_KEYFRAME';
       nodeId: string;
@@ -32,6 +36,8 @@ export type NinzyCommand =
     }
   | { type: 'DELETE_KEYFRAME'; trackId: string; keyframeId: string }
   | { type: 'MOVE_KEYFRAME'; trackId: string; keyframeId: string; newFrame: number }
+  | { type: 'SET_COLLECTION'; nodeId: string; collection: string }
+  | { type: 'SET_KEYFRAME_EASING'; trackId: string; keyframeId: string; easing: NinzyEasing }
   | { type: 'DUPLICATE_KEYFRAME'; trackId: string; keyframeId: string; offsetFrames?: number };
 
 export interface CommandHistory {
@@ -157,6 +163,32 @@ export function applyCommand(project: NinzyProject, command: NinzyCommand): Ninz
       }
       return next;
     }
+    case 'SET_TEXT3D': {
+      const target = next.nodes.find((n) => n.id === command.nodeId);
+      if (target && target.text3d) {
+        target.text3d = { ...target.text3d, ...command.text3d };
+      }
+      return next;
+    }
+    case 'SET_MODIFIERS': {
+      const target = next.nodes.find((n) => n.id === command.nodeId);
+      if (target) {
+        const base: NinzyModifiers = target.modifiers ?? {
+          mirrorX: false,
+          mirrorY: false,
+          mirrorZ: false,
+          arrayCount: 1,
+          arrayOffsetX: 1.5,
+          arrayOffsetY: 0,
+          arrayOffsetZ: 0,
+          wireframeOverlay: false,
+          smoothShading: true,
+          waveDisplace: 0,
+        };
+        target.modifiers = { ...base, ...command.modifiers };
+      }
+      return next;
+    }
     case 'UPSERT_KEYFRAME': {
       const clampedFrame = Math.max(0, Math.min(next.timeline.durationFrames, Math.round(command.frame)));
       let track = next.tracks.find((t) => t.nodeId === command.nodeId && t.property === command.property);
@@ -225,6 +257,19 @@ export function applyCommand(project: NinzyProject, command: NinzyCommand): Ninz
         bezier: kf.bezier ? { ...kf.bezier } : undefined,
       });
       track.keyframes.sort((a, b) => a.frame - b.frame);
+      return next;
+    }
+    case 'SET_COLLECTION': {
+      const target = next.nodes.find((n) => n.id === command.nodeId);
+      if (target) target.collection = command.collection;
+      return next;
+    }
+    case 'SET_KEYFRAME_EASING': {
+      const track = next.tracks.find((t) => t.id === command.trackId);
+      if (!track) return next;
+      const kf = track.keyframes.find((k) => k.id === command.keyframeId);
+      if (!kf) return next;
+      kf.easing = command.easing;
       return next;
     }
     default:

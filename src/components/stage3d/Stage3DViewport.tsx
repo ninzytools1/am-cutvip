@@ -10,6 +10,16 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
+  NinzySceneBridge,
+  type NinzyGizmoMode,
+  type NinzyOrthoView,
+} from '../../ninzy/engine/NinzySceneBridge';
+import type {
+  NinzyProject,
+  NinzyTransform,
+  NinzyViewportShading,
+} from '../../ninzy/domain/types';
+import {
   COLOR_GRADE_PRESETS,
   Z_UNIT_TO_WORLD,
   computeLayerFanSpreadOffset,
@@ -160,6 +170,8 @@ export interface Stage3DHandle {
     includeProps: boolean,
     baseFilename?: string
   ) => Promise<{ blob: Blob; stats: ModelExportStats }>;
+  setCameraView: (view: NinzyOrthoView) => void;
+  importNinzyGlb: (nodeId: string, buffer: ArrayBuffer) => Promise<void>;
 }
 
 interface Stage3DViewportProps {
@@ -170,6 +182,14 @@ interface Stage3DViewportProps {
   onTimelineProgressSync?: (progress: number) => void;
   onUserCameraTakeover?: () => void;
   onCharOffsetChange?: (x: number, y: number) => void;
+  ninzyProject?: NinzyProject | null;
+  ninzyFrame?: number;
+  ninzySelectedIds?: string[];
+  ninzyGizmoMode?: NinzyGizmoMode;
+  ninzyShading?: NinzyViewportShading;
+  onNinzySelect?: (nodeId: string | null, additive: boolean) => void;
+  onNinzyTransformCommit?: (nodeId: string, transform: NinzyTransform) => void;
+  onNinzyCameraTakeover?: () => void;
 }
 
 const GROUP_PIVOT_COORDS: Record<GroupId, [number, number, number]> = {
@@ -226,6 +246,14 @@ export const Stage3DViewport = forwardRef<Stage3DHandle, Stage3DViewportProps>(
       onTimelineProgressSync,
       onUserCameraTakeover,
       onCharOffsetChange,
+      ninzyProject = null,
+      ninzyFrame = 0,
+      ninzySelectedIds = [],
+      ninzyGizmoMode = 'translate',
+      ninzyShading = 'material',
+      onNinzySelect,
+      onNinzyTransformCommit,
+      onNinzyCameraTakeover,
     },
     ref
   ) {
@@ -248,6 +276,12 @@ export const Stage3DViewport = forwardRef<Stage3DHandle, Stage3DViewportProps>(
     onTakeoverRef.current = onUserCameraTakeover;
     const onCharOffsetRef = useRef(onCharOffsetChange);
     onCharOffsetRef.current = onCharOffsetChange;
+    const onNinzySelectRef = useRef(onNinzySelect);
+    onNinzySelectRef.current = onNinzySelect;
+    const onNinzyTransformRef = useRef(onNinzyTransformCommit);
+    onNinzyTransformRef.current = onNinzyTransformCommit;
+    const onNinzyCamTakeoverRef = useRef(onNinzyCameraTakeover);
+    onNinzyCamTakeoverRef.current = onNinzyCameraTakeover;
     const glitchLayerRef = useRef<HTMLDivElement>(null);
     const dragStateRef = useRef<{ active: boolean; lastX: number; lastY: number }>({
       active: false,
@@ -321,6 +355,7 @@ export const Stage3DViewport = forwardRef<Stage3DHandle, Stage3DViewportProps>(
       userInteracting: boolean;
       lastAudioEnergy: AudioEnergySample;
       requestRender: () => void;
+      ninzyBridge: NinzySceneBridge;
     } | null>(null);
 
     // 1. Initialize Three.js Renderer, Camera, RoomEnvironment, Dual-Neon Lights, and Loop once
@@ -536,6 +571,11 @@ export const Stage3DViewport = forwardRef<Stage3DHandle, Stage3DViewportProps>(
         userInteracting: false,
         lastAudioEnergy: { bass: 0, mid: 0, treble: 0, overall: 0, beatHit: false, playing: false },
         requestRender: () => {},
+        ninzyBridge: new NinzySceneBridge(scene, camera, renderer, controls, {
+          onSelect: (nodeId, additive) => onNinzySelectRef.current?.(nodeId, additive),
+          onTransformCommit: (nodeId, transform) => onNinzyTransformRef.current?.(nodeId, transform),
+          onCameraUserTakeover: () => onNinzyCamTakeoverRef.current?.(),
+        }),
       };
       engineRef.current = eng;
 
@@ -1120,6 +1160,7 @@ export const Stage3DViewport = forwardRef<Stage3DHandle, Stage3DViewportProps>(
         lastTime = now;
 
         updateDynamicScene(dt);
+        eng.ninzyBridge.update(eng.elapsed);
         renderer.render(scene, camera);
 
         if (isSoftwareGl) {
@@ -1169,11 +1210,26 @@ export const Stage3DViewport = forwardRef<Stage3DHandle, Stage3DViewportProps>(
         eng.backdropTex?.dispose();
         eng.layerDisposables.forEach((d) => d.dispose());
         eng.normalTexture?.dispose();
+        eng.ninzyBridge.dispose();
         envTarget.dispose();
         renderer.dispose();
         engineRef.current = null;
       };
     }, []);
+
+    // Sync unified NINZY 3D objects, modifiers, shading & gizmos into the exact same scene
+    useEffect(() => {
+      const eng = engineRef.current;
+      if (!eng) return;
+      eng.ninzyBridge.syncState(
+        ninzyProject,
+        ninzyFrame,
+        ninzySelectedIds,
+        ninzyGizmoMode,
+        ninzyShading
+      );
+      eng.requestRender();
+    }, [ninzyProject, ninzyFrame, ninzySelectedIds, ninzyGizmoMode, ninzyShading]);
 
     // 2. Rebuild 80-Layer 3D Extruded Z-Depth Stack when `project` changes
     useEffect(() => {
@@ -2204,12 +2260,27 @@ export const Stage3DViewport = forwardRef<Stage3DHandle, Stage3DViewportProps>(
           if (eng.catalogArchRoot.children.length > 0) {
             sources.push({ root: eng.catalogArchRoot, label: 'Catalog_Architecture' });
           }
+          if (eng.ninzyBridge.rootGroup.children.length > 0) {
+            sources.push({ root: eng.ninzyBridge.rootGroup, label: 'Pass_NINZY_Objects' });
+          }
         }
         const name = baseFilename || (includeProps ? 'amcut_scene_3d' : 'amcut_character_3d');
         if (format === 'glb') {
           return exportGroupsToGlb(sources, name);
         }
         return exportGroupsToObj(sources, name);
+      },
+
+      setCameraView(view: NinzyOrthoView) {
+        engineRef.current?.ninzyBridge.setCameraView(view);
+        engineRef.current?.requestRender();
+      },
+
+      async importNinzyGlb(nodeId: string, buffer: ArrayBuffer) {
+        const eng = engineRef.current;
+        if (!eng) throw new Error('Engine 3D belum siap.');
+        await eng.ninzyBridge.importGlbBuffer(nodeId, buffer);
+        eng.requestRender();
       },
     }));
 

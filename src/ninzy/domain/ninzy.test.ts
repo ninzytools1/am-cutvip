@@ -157,3 +157,167 @@ test('camera rig evaluates all presets deterministically and moves across frames
   assert.ok(shaken && calm);
   assert.notEqual(shaken.rollDeg, calm.rollDeg);
 });
+
+test('3D text shatter math cycles cleanly between intact and exploded states', async () => {
+  const {
+    DEFAULT_TEXT3D_PROPS,
+    evaluateShardTransform,
+    evaluateTextShatterAmount,
+    TEXT3D_MATERIAL_PRESETS,
+  } = await import('./textShatter');
+
+  assert.ok(TEXT3D_MATERIAL_PRESETS.length >= 7);
+  assert.equal(
+    evaluateTextShatterAmount({ ...DEFAULT_TEXT3D_PROPS, animMode: 'explode_reassemble' }, 0, 120),
+    0
+  );
+  assert.equal(
+    evaluateTextShatterAmount({ ...DEFAULT_TEXT3D_PROPS, animMode: 'explode_reassemble' }, 60, 120),
+    1
+  );
+  assert.equal(
+    evaluateTextShatterAmount({ ...DEFAULT_TEXT3D_PROPS, animMode: 'explode_reassemble' }, 120, 120),
+    0
+  );
+
+  const seed = {
+    restCenter: { x: 1, y: 0, z: 0 },
+    dir: { x: 1, y: 0.4, z: 0.2 },
+    rotAxis: { x: 0.5, y: 0.8, z: 0.3 },
+    rand: 0.5,
+    normX: 0.5,
+  };
+  const intact = evaluateShardTransform(seed, 0, 'explode', 3, 2);
+  const burst = evaluateShardTransform(seed, 1, 'explode', 3, 2);
+  const drop = evaluateShardTransform(seed, 1, 'drop', 3, 2);
+
+  assert.equal(intact.offset.x, 0);
+  assert.ok(burst.offset.x > 1.5, 'Explode must push shards outward');
+  assert.ok(drop.offset.y < 0, 'Drop style must pull shards downward via gravity');
+});
+
+test('Blender Python exporter converts Y-up to Z-up and outputs valid bpy script with modifiers and keyframes', async () => {
+  const { generateBlenderPythonScript, threePosToBlender } = await import('../data/blenderExporter');
+
+  // Three.js (x=1, y=2, z=3) -> Blender (x=1, y=-3, z=2)
+  assert.deepEqual(threePosToBlender({ x: 1, y: 2, z: 3 }), [1, -3, 2]);
+
+  const proj = createStarterProject('Blender Test');
+  const txt = createNode('text3d', {
+    id: 'title-1',
+    name: 'Judul Utama',
+    modifiers: {
+      mirrorX: true,
+      mirrorY: false,
+      mirrorZ: false,
+      arrayCount: 3,
+      arrayOffsetX: 2.0,
+      arrayOffsetY: 0,
+      arrayOffsetZ: 0,
+      wireframeOverlay: true,
+      smoothShading: true,
+      waveDisplace: 0,
+    },
+  });
+  proj.nodes.push(txt);
+
+  const script = generateBlenderPythonScript(proj);
+  assert.ok(script.includes('import bpy'));
+  assert.ok(script.includes('primitive_cube_add'));
+  assert.ok(script.includes('bpy.ops.object.text_add()'));
+  assert.ok(script.includes('type="MIRROR"'));
+  assert.ok(script.includes('type="ARRAY"'));
+  assert.ok(script.includes('type="WIREFRAME"'));
+  assert.ok(script.includes('keyframe_insert(data_path="rotation_euler"'));
+  assert.ok(script.includes('keyframe_insert(data_path="location"'));
+});
+
+test('all 7 Blender features: focal length FOV, Simple Deform, F-Curves, commands, and .py export', async () => {
+  const {
+    applySimpleDeformToCoords,
+    buildFCurveSvgPath,
+    focalLengthToFovDeg,
+    BLENDER_MATERIAL_PRESETS,
+    COLLECTION_OPTIONS,
+    FCURVE_PRESETS,
+  } = await import('./blenderFeatures');
+  const { evaluateEasing } = await import('./animationEngine');
+  const { generateBlenderPythonScript } = await import('../data/blenderExporter');
+
+  // 1. Material presets, collections & F-curve preset lists
+  assert.ok(BLENDER_MATERIAL_PRESETS.length >= 8);
+  assert.ok(COLLECTION_OPTIONS.includes('Rig'));
+  assert.ok(FCURVE_PRESETS.length >= 7);
+
+  // 2. Full-frame focal length -> vertical FOV
+  const fov16 = focalLengthToFovDeg(16);
+  const fov50 = focalLengthToFovDeg(50);
+  const fov135 = focalLengthToFovDeg(135);
+  assert.ok(fov16 > fov50 && fov50 > fov135, `Expected 16mm > 50mm > 135mm FOV`);
+  assert.ok(Math.abs(fov50 - 27.0) < 0.3, `Expected 50mm FOV ~27 deg, got ${fov50}`);
+
+  // 3. Simple Deform (identity, twist, taper, bend)
+  assert.deepEqual(applySimpleDeformToCoords(0.5, 0.5, 0, 0, 0, 0), [0.5, 0.5, 0]);
+  const [tx, , tz] = applySimpleDeformToCoords(1, 0.5, 0, 180, 0, 0);
+  assert.ok(Math.abs(tx) < 0.01 && Math.abs(tz - 1) < 0.01, `Twist 180 at y=0.5 rotates 90 deg`);
+  const [px] = applySimpleDeformToCoords(1, 0.5, 0, 0, 0, 0.6);
+  assert.ok(px > 1.2, `Positive taper widens top (+y)`);
+  const [bx, by] = applySimpleDeformToCoords(0, 0.5, 0, 0, 60, 0);
+  assert.ok(bx > 0.05 && Math.abs(by - 0.5) < 0.001, `Bend curves sideways without collapsing Y`);
+
+  // 4. F-Curve easing presets (overshoot, bounce, snap) + SVG path
+  assert.ok(evaluateEasing(0.85, 'overshoot') > 1.0, 'Overshoot peaks above 1.0');
+  assert.equal(evaluateEasing(1, 'bounce'), 1);
+  assert.equal(evaluateEasing(0, 'snap'), 0);
+  assert.equal(evaluateEasing(1, 'snap'), 1);
+  assert.ok(evaluateEasing(0.35, 'snap') < 0.1, 'Snap stays near 0 before midpoint');
+  assert.ok(evaluateEasing(0.65, 'snap') > 0.9, 'Snap jumps near 1 right after midpoint');
+  const svgPath = buildFCurveSvgPath('overshoot', evaluateEasing);
+  assert.ok(svgPath.startsWith('M ') && svgPath.includes(' L '));
+
+  // 5. Commands: SET_COLLECTION & SET_KEYFRAME_EASING + Blender .py export
+  let proj = createStarterProject('Blender Full 7');
+  const rigEmpty = createNode('group', { id: 'rig-1', name: 'Empty Rig 1', collection: 'Rig' });
+  proj = applyCommand(proj, { type: 'ADD_NODE', node: rigEmpty });
+  proj = applyCommand(proj, { type: 'SET_COLLECTION', nodeId: 'hero-cube', collection: 'Efek' });
+  proj = applyCommand(proj, {
+    type: 'SET_MODIFIERS',
+    nodeId: 'hero-cube',
+    modifiers: { twist: 90, bend: 35, taper: 0.4, bevel: 0.14, scatterCount: 24, scatterShape: 'star' },
+  });
+  proj.cameraRig = {
+    mode: 'free',
+    speed: 1,
+    radius: 6.5,
+    height: 2.2,
+    shake: 0,
+    fov: fov50,
+    targetNodeId: null,
+    focalLengthMm: 50,
+    dofEnabled: true,
+    dofBlur: 0.5,
+    dofFocusDist: 5,
+  };
+  const firstTrack = proj.tracks[0];
+  proj = applyCommand(proj, {
+    type: 'SET_KEYFRAME_EASING',
+    trackId: firstTrack.id,
+    keyframeId: firstTrack.keyframes[0].id,
+    easing: 'overshoot',
+  });
+  assert.equal(proj.nodes.find((n) => n.id === 'hero-cube')?.collection, 'Efek');
+  assert.equal(proj.tracks[0].keyframes[0].easing, 'overshoot');
+
+  const py = generateBlenderPythonScript(proj);
+  assert.ok(py.includes('empty_add(type="ARROWS")'));
+  assert.ok(py.includes('type="BEVEL"'));
+  assert.ok(py.includes('type="SIMPLE_DEFORM"'));
+  assert.ok(py.includes('deform_method = "TWIST"'));
+  assert.ok(py.includes('deform_method = "BEND"'));
+  assert.ok(py.includes('deform_method = "TAPER"'));
+  assert.ok(py.includes('default_cam.data.lens = 50.0'));
+  assert.ok(py.includes('default_cam.data.dof.use_dof = True'));
+  assert.ok(py.includes('interpolation = "BACK"'));
+  assert.ok(py.includes('get_or_create_col'));
+});
+

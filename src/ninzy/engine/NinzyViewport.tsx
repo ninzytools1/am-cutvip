@@ -7,13 +7,23 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { evaluateSceneAtFrame } from '../domain/animationEngine';
 import { DEFAULT_CAMERA_RIG, evaluateCameraRig } from '../domain/cameraRig';
+import { DEFAULT_TEXT3D_PROPS } from '../domain/textShatter';
+import {
+  buildText3DInstance,
+  getText3DGeometrySignature,
+  Text3DInstance,
+} from './text3dBuilder';
 import type {
+  NinzyModifiers,
   NinzyNodeType,
   NinzyProject,
   NinzySceneNode,
   NinzyTransform,
   NinzyTransformMode,
+  NinzyViewportShading,
 } from '../domain/types';
+
+export type NinzyCameraView = 'front' | 'right' | 'top' | 'persp';
 
 export interface NinzyViewportHandle {
   loadGlbFile: (file: File, nodeId: string) => Promise<void>;
@@ -25,6 +35,7 @@ export interface NinzyViewportHandle {
     signal?: AbortSignal;
   }) => Promise<{ blob: Blob; extension: string; mimeType: string }>;
   resetCamera: () => void;
+  setCameraView: (view: NinzyCameraView) => void;
 }
 
 interface NinzyViewportProps {
@@ -32,6 +43,7 @@ interface NinzyViewportProps {
   currentFrame: number;
   selectedIds: string[];
   transformMode: NinzyTransformMode;
+  shading?: NinzyViewportShading;
   onSelect: (id: string | null, additive: boolean) => void;
   onTransformCommit: (nodeId: string, transform: NinzyTransform) => void;
 }
@@ -111,24 +123,42 @@ interface NodeRecord {
   type: NinzyNodeType;
   mesh?: THREE.Mesh;
   material?: THREE.MeshStandardMaterial;
+  basePositions?: Float32Array;
+  modifierGroup?: THREE.Group;
+  wireOverlay?: THREE.LineSegments;
+  modifierSig?: string;
   light?: THREE.DirectionalLight | THREE.PointLight;
   helper?: THREE.Object3D;
+  text3d?: Text3DInstance;
 }
 
 export const NinzyViewport = React.forwardRef<NinzyViewportHandle, NinzyViewportProps>(
-  ({ project, currentFrame, selectedIds, transformMode, onSelect, onTransformCommit }, ref) => {
+  (
+    {
+      project,
+      currentFrame,
+      selectedIds,
+      transformMode,
+      shading = 'material',
+      onSelect,
+      onTransformCommit,
+    },
+    ref
+  ) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const [contextError, setContextError] = useState<string | null>(null);
 
     const projectRef = useRef(project);
     const frameRef = useRef(currentFrame);
     const selectedIdsRef = useRef(selectedIds);
+    const shadingRef = useRef<NinzyViewportShading>(shading);
     const onSelectRef = useRef(onSelect);
     const onCommitRef = useRef(onTransformCommit);
 
     projectRef.current = project;
     frameRef.current = currentFrame;
     selectedIdsRef.current = selectedIds;
+    shadingRef.current = shading;
     onSelectRef.current = onSelect;
     onCommitRef.current = onTransformCommit;
 
@@ -181,19 +211,163 @@ export const NinzyViewport = React.forwardRef<NinzyViewportHandle, NinzyViewport
         }
 
         if (rec.material) {
-          rec.material.color.set(evalState.material.color);
-          rec.material.metalness = evalState.material.metalness;
-          rec.material.roughness = evalState.material.roughness;
-          rec.material.emissive.set(evalState.material.emissive);
-          rec.material.emissiveIntensity = evalState.material.emissiveIntensity;
-          rec.material.opacity = evalState.material.opacity;
-          rec.material.transparent = evalState.material.opacity < 0.99;
-          rec.material.wireframe = evalState.material.wireframe;
+          const curShading = shadingRef.current;
+          if (curShading === 'solid') {
+            rec.material.color.set('#94A3B8');
+            rec.material.metalness = 0.08;
+            rec.material.roughness = 0.65;
+            rec.material.emissive.set('#000000');
+            rec.material.emissiveIntensity = 0;
+            rec.material.opacity = 1;
+            rec.material.transparent = false;
+            rec.material.wireframe = false;
+          } else if (curShading === 'wireframe') {
+            rec.material.color.set('#C084FC');
+            rec.material.metalness = 0;
+            rec.material.roughness = 0.5;
+            rec.material.emissive.set('#7E22CE');
+            rec.material.emissiveIntensity = 0.35;
+            rec.material.opacity = 1;
+            rec.material.transparent = false;
+            rec.material.wireframe = true;
+          } else if (curShading === 'xray') {
+            rec.material.color.set(evalState.material.color);
+            rec.material.metalness = 0.1;
+            rec.material.roughness = 0.4;
+            rec.material.emissive.set('#38BDF8');
+            rec.material.emissiveIntensity = 0.15;
+            rec.material.opacity = 0.32;
+            rec.material.transparent = true;
+            rec.material.wireframe = false;
+          } else {
+            rec.material.color.set(evalState.material.color);
+            rec.material.metalness = evalState.material.metalness;
+            rec.material.roughness = evalState.material.roughness;
+            rec.material.emissive.set(evalState.material.emissive);
+            rec.material.emissiveIntensity = evalState.material.emissiveIntensity;
+            rec.material.opacity = evalState.material.opacity;
+            rec.material.transparent = evalState.material.opacity < 0.99;
+            rec.material.wireframe = evalState.material.wireframe;
+          }
+          const flat = node.modifiers ? !node.modifiers.smoothShading : false;
+          if (rec.material.flatShading !== flat) {
+            rec.material.flatShading = flat;
+            rec.material.needsUpdate = true;
+          }
+        }
+
+        // Apply live Blender-style modifiers on primitive meshes
+        if (rec.mesh && rec.material) {
+          const mods: NinzyModifiers | undefined = node.modifiers;
+          // Procedural Wave Displace modifier
+          const waveAmt = mods?.waveDisplace ?? 0;
+          const posAttr = rec.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+          if (posAttr) {
+            if (!rec.basePositions) {
+              rec.basePositions = new Float32Array(posAttr.array as Float32Array);
+            }
+            if (waveAmt > 0.001) {
+              const base = rec.basePositions;
+              const arr = posAttr.array as Float32Array;
+              const t = frame * 0.12;
+              for (let i = 0; i < arr.length; i += 3) {
+                const bx = base[i];
+                const by = base[i + 1];
+                const bz = base[i + 2];
+                const disp = Math.sin(bx * 2.4 + t) * Math.cos(bz * 2.4 + t * 0.8) * waveAmt * 0.35;
+                arr[i + 1] = by + disp;
+              }
+              posAttr.needsUpdate = true;
+              rec.mesh.geometry.computeVertexNormals();
+            } else if (rec.modifierSig && rec.modifierSig.includes('W:1')) {
+              (posAttr.array as Float32Array).set(rec.basePositions);
+              posAttr.needsUpdate = true;
+              rec.mesh.geometry.computeVertexNormals();
+            }
+          }
+
+          const sig = mods
+            ? `${mods.mirrorX ? 1 : 0}${mods.mirrorY ? 1 : 0}${mods.mirrorZ ? 1 : 0}|A:${mods.arrayCount}:${mods.arrayOffsetX}:${mods.arrayOffsetY}:${mods.arrayOffsetZ}|WF:${mods.wireframeOverlay ? 1 : 0}|W:${waveAmt > 0.001 ? 1 : 0}`
+            : 'none';
+
+          if (rec.modifierSig !== sig) {
+            rec.modifierSig = sig;
+            if (rec.modifierGroup) {
+              rec.root.remove(rec.modifierGroup);
+              rec.modifierGroup = undefined;
+            }
+            if (rec.wireOverlay) {
+              rec.mesh.remove(rec.wireOverlay);
+              rec.wireOverlay.geometry.dispose();
+              (rec.wireOverlay.material as THREE.Material).dispose();
+              rec.wireOverlay = undefined;
+            }
+
+            if (mods && mods.wireframeOverlay) {
+              const edges = new THREE.EdgesGeometry(rec.mesh.geometry);
+              const line = new THREE.LineSegments(
+                edges,
+                new THREE.LineBasicMaterial({ color: '#E2E8F0' })
+              );
+              rec.mesh.add(line);
+              rec.wireOverlay = line;
+            }
+
+            if (mods && (mods.mirrorX || mods.mirrorY || mods.mirrorZ || mods.arrayCount > 1)) {
+              const mg = new THREE.Group();
+              const axes: Array<[number, number, number]> = [[1, 1, 1]];
+              if (mods.mirrorX) {
+                const len = axes.length;
+                for (let i = 0; i < len; i++) axes.push([-axes[i][0], axes[i][1], axes[i][2]]);
+              }
+              if (mods.mirrorY) {
+                const len = axes.length;
+                for (let i = 0; i < len; i++) axes.push([axes[i][0], -axes[i][1], axes[i][2]]);
+              }
+              if (mods.mirrorZ) {
+                const len = axes.length;
+                for (let i = 0; i < len; i++) axes.push([axes[i][0], axes[i][1], -axes[i][2]]);
+              }
+              const arrCount = Math.min(6, Math.max(1, Math.round(mods.arrayCount)));
+              for (let ai = 0; ai < arrCount; ai++) {
+                for (let mi = 0; mi < axes.length; mi++) {
+                  if (ai === 0 && mi === 0) continue; // original mesh already rendered
+                  const [sx, sy, sz] = axes[mi];
+                  const clone = new THREE.Mesh(rec.mesh.geometry, rec.material);
+                  clone.castShadow = rec.mesh.castShadow;
+                  clone.receiveShadow = true;
+                  clone.position.set(
+                    ai * mods.arrayOffsetX + (sx < 0 ? -1.4 : 0),
+                    ai * mods.arrayOffsetY + (sy < 0 ? -1.4 : 0),
+                    ai * mods.arrayOffsetZ + (sz < 0 ? -1.4 : 0)
+                  );
+                  clone.scale.set(sx, sy, sz);
+                  clone.userData.ninzyId = node.id;
+                  mg.add(clone);
+                }
+              }
+              rec.root.add(mg);
+              rec.modifierGroup = mg;
+            }
+          }
         }
         if (rec.light && node.light) {
           rec.light.color.set(node.light.color);
           rec.light.intensity = node.light.intensity;
           rec.light.castShadow = proj.renderSettings.showShadows && node.light.castShadow;
+        }
+        if (node.type === 'text3d') {
+          const tProps = node.text3d ?? DEFAULT_TEXT3D_PROPS;
+          const desiredSig = getText3DGeometrySignature(tProps);
+          if (!rec.text3d || rec.text3d.signature !== desiredSig) {
+            if (rec.text3d) {
+              rec.root.remove(rec.text3d.group);
+              rec.text3d.dispose();
+            }
+            rec.text3d = buildText3DInstance(tProps, node.id);
+            rec.root.add(rec.text3d.group);
+          }
+          rec.text3d.updateShatter(tProps, frame, proj.timeline.durationFrames);
         }
       }
     };
@@ -312,14 +486,29 @@ export const NinzyViewport = React.forwardRef<NinzyViewportHandle, NinzyViewport
         if (cached) {
           root.add(cached);
         }
+      } else if (node.type === 'text3d') {
+        const tProps = node.text3d ?? DEFAULT_TEXT3D_PROPS;
+        const inst = buildText3DInstance(tProps, node.id);
+        root.add(inst.group);
+        rec.text3d = inst;
       }
       return rec;
     };
 
     const disposeRecord = (rec: NodeRecord) => {
+      if (rec.wireOverlay) {
+        rec.wireOverlay.geometry.dispose();
+        (rec.wireOverlay.material as THREE.Material).dispose();
+      }
+      if (rec.modifierGroup) {
+        rec.root.remove(rec.modifierGroup);
+      }
       if (rec.mesh) {
         rec.mesh.geometry.dispose();
         rec.material?.dispose();
+      }
+      if (rec.text3d) {
+        rec.text3d.dispose();
       }
       if (rec.helper && rec.helper instanceof THREE.Mesh) {
         rec.helper.geometry.dispose();
@@ -501,6 +690,17 @@ export const NinzyViewport = React.forwardRef<NinzyViewportHandle, NinzyViewport
         if (!api) return;
         api.camera.position.set(5.5, 4.2, 6.8);
         api.orbit.target.set(0, 1.0, 0);
+        api.orbit.update();
+      },
+
+      setCameraView(view: NinzyCameraView) {
+        const api = sceneApiRef.current;
+        if (!api) return;
+        api.orbit.target.set(0, 1.0, 0);
+        if (view === 'front') api.camera.position.set(0, 1.5, 8.5);
+        else if (view === 'right') api.camera.position.set(8.5, 1.5, 0);
+        else if (view === 'top') api.camera.position.set(0, 10.5, 0.25);
+        else api.camera.position.set(5.5, 4.2, 6.8);
         api.orbit.update();
       },
     }));
@@ -803,12 +1003,12 @@ export const NinzyViewport = React.forwardRef<NinzyViewportHandle, NinzyViewport
       };
     }, []);
 
-    // Sync scene graph, frame evaluation, and selection
+    // Sync scene graph, frame evaluation, shading, and selection
     useEffect(() => {
       const api = sceneApiRef.current;
       if (!api || api.isExporting) return;
       api.syncScene(project, currentFrame);
-    }, [project, currentFrame, selectedIds]);
+    }, [project, currentFrame, selectedIds, shading]);
 
     // Sync transform gizmo mode (translate / rotate / scale)
     useEffect(() => {

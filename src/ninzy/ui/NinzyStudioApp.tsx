@@ -28,6 +28,7 @@ import {
   Sun,
   Trash2,
   Triangle,
+  Type,
   Undo2,
   Unlock,
   Upload,
@@ -52,13 +53,23 @@ import {
   NinzyProject,
   NinzyProjectSummary,
   NinzySceneNode,
+  NinzyText3DAnimMode,
+  NinzyText3DShatterStyle,
   NinzyTrackProperty,
   NinzyTransform,
   NinzyTransformMode,
+  NinzyViewportShading,
   Vec3,
 } from '../domain/types';
 import { evaluateSceneAtFrame } from '../domain/animationEngine';
 import { CAMERA_RIG_PRESETS, DEFAULT_CAMERA_RIG } from '../domain/cameraRig';
+import { generateBlenderPythonScript } from '../data/blenderExporter';
+import {
+  DEFAULT_TEXT3D_PROPS,
+  TEXT3D_ANIM_MODES,
+  TEXT3D_MATERIAL_PRESETS,
+  TEXT3D_SHATTER_STYLES,
+} from '../domain/textShatter';
 import {
   deleteProject,
   deserializeProject,
@@ -69,8 +80,17 @@ import {
   serializeProject,
 } from '../data/projectStorage';
 import { NinzyViewport, NinzyViewportHandle } from '../engine/NinzyViewport';
+import type { SliceProject } from '../../core/types';
+import { Tab3DStage } from '../../components/Tab3DStage';
 
 type MobileDockTab = 'hierarchy' | 'inspector' | 'timeline';
+type NinzyWorkspaceMode = 'editor' | 'stage';
+
+export interface NinzyStudioAppProps {
+  sliceProject?: SliceProject | null;
+  onLoadSampleAndSlice?: () => void;
+  onGoImport?: () => void;
+}
 
 function formatNodeTree(nodes: NinzySceneNode[]): Array<{ node: NinzySceneNode; depth: number }> {
   const byParent = new Map<string | null, NinzySceneNode[]>();
@@ -114,9 +134,15 @@ const NODE_ICONS: Record<NinzyNodeType, typeof Box> = {
   camera: Camera,
   group: Layers,
   glb: Box,
+  text3d: Type,
 };
 
-export const NinzyStudioApp: React.FC = () => {
+export const NinzyStudioApp: React.FC<NinzyStudioAppProps> = ({
+  sliceProject = null,
+  onLoadSampleAndSlice = () => {},
+  onGoImport = () => {},
+}) => {
+  const [workspaceMode, setWorkspaceMode] = useState<NinzyWorkspaceMode>('editor');
   const [history, setHistory] = useState<CommandHistory>(() =>
     createHistory(loadOrCreateActiveProject())
   );
@@ -127,6 +153,7 @@ export const NinzyStudioApp: React.FC = () => {
     return firstHero ? [firstHero.id] : [];
   });
   const [transformMode, setTransformMode] = useState<NinzyTransformMode>('translate');
+  const [shading, setShading] = useState<NinzyViewportShading>('material');
   const [currentFrame, setCurrentFrame] = useState<number>(project.timeline.currentFrame ?? 0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [selectedKf, setSelectedKf] = useState<{ trackId: string; keyframeId: string } | null>(null);
@@ -225,34 +252,64 @@ export const NinzyStudioApp: React.FC = () => {
     return () => cancelAnimationFrame(rafId);
   }, [isPlaying, project.timeline.fps, project.timeline.durationFrames, project.timeline.loop]);
 
-  // Keyboard shortcuts (ignored when typing in inputs)
+  // Blender-inspired + standard keyboard shortcuts (ignored when typing in inputs)
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
+      if (workspaceMode !== 'editor') return;
       const tag = (ev.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const key = ev.key.toLowerCase();
       if (ev.code === 'Space') {
         ev.preventDefault();
         setIsPlaying((p) => !p);
-      } else if (ev.key === 'w' || ev.key === 'W') {
+      } else if (key === 'g' || key === 'w') {
         setTransformMode('translate');
-      } else if (ev.key === 'e' || ev.key === 'E') {
+      } else if (key === 'r' && !ev.shiftKey) {
         setTransformMode('rotate');
-      } else if (ev.key === 'r' || ev.key === 'R') {
+      } else if (key === 'e') {
+        setTransformMode('rotate');
+      } else if (key === 's' && !ev.ctrlKey && !ev.metaKey) {
         setTransformMode('scale');
-      } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z' && !ev.shiftKey) {
+      } else if (key === 'd' && ev.shiftKey && selectedIds[0]) {
+        ev.preventDefault();
+        dispatch({ type: 'DUPLICATE_NODE', nodeId: selectedIds[0] });
+        notify('Objek diduplikat (Shift+D).');
+      } else if ((key === 'x' || ev.key === 'Delete') && selectedIds.length > 0) {
+        ev.preventDefault();
+        dispatch({ type: 'DELETE_NODES', nodeIds: selectedIds });
+        setSelectedIds([]);
+        notify('Objek dihapus.');
+      } else if (key === 'h' && selectedIds[0]) {
+        const target = project.nodes.find((n) => n.id === selectedIds[0]);
+        if (target) {
+          dispatch({ type: 'SET_VISIBILITY', nodeId: target.id, visible: !target.visible });
+        }
+      } else if (ev.key === '1') {
+        viewportRef.current?.setCameraView('front');
+        notify('Kamera: Depan (1)');
+      } else if (ev.key === '3') {
+        viewportRef.current?.setCameraView('right');
+        notify('Kamera: Kanan (3)');
+      } else if (ev.key === '7') {
+        viewportRef.current?.setCameraView('top');
+        notify('Kamera: Atas (7)');
+      } else if (ev.key === '5' || ev.key === '0') {
+        viewportRef.current?.setCameraView('persp');
+        notify('Kamera: Perspektif');
+      } else if (key === 'z' && !ev.ctrlKey && !ev.metaKey) {
+        const order: NinzyViewportShading[] = ['material', 'solid', 'wireframe', 'xray'];
+        setShading((cur) => order[(order.indexOf(cur) + 1) % order.length]);
+      } else if ((ev.ctrlKey || ev.metaKey) && key === 'z' && !ev.shiftKey) {
         ev.preventDefault();
         handleUndo();
-      } else if (
-        (ev.ctrlKey || ev.metaKey) &&
-        (ev.key.toLowerCase() === 'y' || (ev.shiftKey && ev.key.toLowerCase() === 'z'))
-      ) {
+      } else if ((ev.ctrlKey || ev.metaKey) && (key === 'y' || (ev.shiftKey && key === 'z'))) {
         ev.preventDefault();
         handleRedo();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [handleUndo, handleRedo]);
+  }, [workspaceMode, handleUndo, handleRedo, dispatch, notify, selectedIds, project.nodes]);
 
   const evaluated = useMemo(
     () => evaluateSceneAtFrame(project, currentFrame),
@@ -688,11 +745,160 @@ export const NinzyStudioApp: React.FC = () => {
               })}
             </div>
 
+            {/* Teks 3D Extrude & Shatter Controls */}
+            {selectedNode.type === 'text3d' && (() => {
+              const t3d = selectedNode.text3d ?? DEFAULT_TEXT3D_PROPS;
+              const patchT3d = (patch: Partial<typeof t3d>) =>
+                dispatch({
+                  type: 'SET_TEXT3D',
+                  nodeId: selectedNode.id,
+                  text3d: patch,
+                });
+              return (
+                <div className="pt-2 border-t border-[#232635] space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#C084FC]">
+                      Teks 3D & Shatter
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (t3d.animMode === 'manual') {
+                          patchT3d({ animMode: 'explode_reassemble' });
+                        }
+                        setCurrentFrame(0);
+                        setIsPlaying(true);
+                      }}
+                      className="text-[10px] font-semibold px-2 py-0.5 rounded bg-[#8B5CF6] hover:bg-[#7C3AED] text-white cursor-pointer"
+                    >
+                      Putar Ledakan
+                    </button>
+                  </div>
+                  <label className="block">
+                    <span className="text-[10px] uppercase text-[#94A3B8]">Teks Judul (A–Z, 0–9)</span>
+                    <input
+                      type="text"
+                      maxLength={14}
+                      value={t3d.text}
+                      onChange={(e) => patchT3d({ text: e.target.value.toUpperCase() })}
+                      placeholder="NINZY"
+                      className="mt-1 w-full bg-[#0A0B10] border border-[#2A2F42] rounded-md px-2 py-1.5 text-white font-bold tracking-wider text-xs focus:outline-none focus:border-[#8B5CF6]"
+                    />
+                  </label>
+
+                  <div>
+                    <span className="text-[10px] uppercase text-[#94A3B8]">Bahan 3D</span>
+                    <div className="mt-1 grid grid-cols-2 gap-1">
+                      {TEXT3D_MATERIAL_PRESETS.map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => patchT3d({ materialPreset: preset.id })}
+                          className={`px-1.5 py-1 rounded text-[10px] font-semibold border flex items-center gap-1.5 cursor-pointer ${
+                            t3d.materialPreset === preset.id
+                              ? 'bg-[#8B5CF6]/25 border-[#8B5CF6] text-white'
+                              : 'bg-[#0A0B10] border-[#232635] text-[#CBD5E1] hover:border-[#3A405A]'
+                          }`}
+                        >
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/30"
+                            style={{ backgroundColor: preset.emissiveIntensity > 0.8 ? preset.emissive : preset.color }}
+                          />
+                          <span className="truncate">{preset.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <label className="block">
+                    <span className="text-[10px] uppercase text-[#94A3B8]">Gaya Pecah</span>
+                    <select
+                      value={t3d.shatterStyle}
+                      onChange={(e) =>
+                        patchT3d({ shatterStyle: e.target.value as NinzyText3DShatterStyle })
+                      }
+                      className="mt-1 w-full bg-[#0A0B10] border border-[#2A2F42] rounded-md px-2 py-1.5 text-white text-[11px]"
+                    >
+                      {TEXT3D_SHATTER_STYLES.map((s) => (
+                        <option key={s.id} value={s.id} className="bg-[#0D0F16]">
+                          {s.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="block">
+                    <span className="text-[10px] uppercase text-[#94A3B8]">Mode Animasi</span>
+                    <select
+                      value={t3d.animMode}
+                      onChange={(e) =>
+                        patchT3d({ animMode: e.target.value as NinzyText3DAnimMode })
+                      }
+                      className="mt-1 w-full bg-[#0A0B10] border border-[#2A2F42] rounded-md px-2 py-1.5 text-white text-[11px]"
+                    >
+                      {TEXT3D_ANIM_MODES.map((m) => (
+                        <option key={m.id} value={m.id} className="bg-[#0D0F16]">
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  {t3d.animMode === 'manual' && (
+                    <label className="block space-y-1">
+                      <div className="flex justify-between text-[11px] text-[#CBD5E1]">
+                        <span>Pecah (Shatter)</span>
+                        <span className="font-mono text-[#C084FC]">
+                          {Math.round(t3d.shatterAmount * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        value={t3d.shatterAmount}
+                        onChange={(e) => patchT3d({ shatterAmount: parseFloat(e.target.value) })}
+                        className="w-full accent-[#A855F7]"
+                      />
+                    </label>
+                  )}
+
+                  {(
+                    [
+                      ['force', 'Kekuatan Ledak', 0.8, 6.0, 0.1, (v: number) => `${v.toFixed(1)}`],
+                      ['spin', 'Putaran Pecahan', 0, 5.0, 0.1, (v: number) => `${v.toFixed(1)}`],
+                      ['depth', 'Tebal Extrude', 0.12, 0.95, 0.02, (v: number) => `${v.toFixed(2)}`],
+                      ['bevel', 'Bevel Sudut', 0.01, 0.08, 0.005, (v: number) => `${v.toFixed(3)}`],
+                      ['letterSpacing', 'Spasi Huruf', 0.04, 0.35, 0.01, (v: number) => `${v.toFixed(2)}`],
+                    ] as const
+                  ).map(([key, label, min, max, step, fmt]) => (
+                    <label key={key} className="block space-y-1">
+                      <div className="flex justify-between text-[11px] text-[#CBD5E1]">
+                        <span>{label}</span>
+                        <span className="font-mono text-[#38BDF8]">{fmt(t3d[key])}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={min}
+                        max={max}
+                        step={step}
+                        value={t3d[key]}
+                        onChange={(e) => patchT3d({ [key]: parseFloat(e.target.value) })}
+                        className="w-full accent-[#8B5CF6]"
+                      />
+                    </label>
+                  ))}
+                </div>
+              );
+            })()}
+
             {/* Material PBR */}
             {selectedNode.type !== 'light_dir' &&
               selectedNode.type !== 'light_point' &&
               selectedNode.type !== 'camera' &&
-              selectedNode.type !== 'group' && (
+              selectedNode.type !== 'group' &&
+              selectedNode.type !== 'text3d' && (
                 <div className="pt-2 border-t border-[#232635] space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-[#94A3B8]">
@@ -785,6 +991,128 @@ export const NinzyStudioApp: React.FC = () => {
                   </label>
                 </div>
               )}
+
+            {/* Blender-style Modifier Stack */}
+            {(selectedNode.type === 'cube' ||
+              selectedNode.type === 'sphere' ||
+              selectedNode.type === 'cylinder' ||
+              selectedNode.type === 'cone' ||
+              selectedNode.type === 'torus' ||
+              selectedNode.type === 'plane') && (() => {
+              const mods = selectedNode.modifiers ?? {
+                mirrorX: false,
+                mirrorY: false,
+                mirrorZ: false,
+                arrayCount: 1,
+                arrayOffsetX: 1.5,
+                arrayOffsetY: 0,
+                arrayOffsetZ: 0,
+                wireframeOverlay: false,
+                smoothShading: true,
+                waveDisplace: 0,
+              };
+              const patchMod = (patch: Partial<typeof mods>) =>
+                dispatch({ type: 'SET_MODIFIERS', nodeId: selectedNode.id, modifiers: patch });
+              return (
+                <div className="pt-2 border-t border-[#232635] space-y-2.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#F97316]">
+                    Modifier (Blender)
+                  </div>
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[11px] text-[#CBD5E1]">Mirror</span>
+                    <div className="flex gap-1">
+                      {(['mirrorX', 'mirrorY', 'mirrorZ'] as const).map((k, idx) => (
+                        <button
+                          key={k}
+                          type="button"
+                          onClick={() => patchMod({ [k]: !mods[k] })}
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer ${
+                            mods[k]
+                              ? 'bg-[#F97316]/25 border-[#F97316] text-[#FDBA74]'
+                              : 'bg-[#0A0B10] border-[#232635] text-[#94A3B8]'
+                          }`}
+                        >
+                          {['X', 'Y', 'Z'][idx]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <label className="block space-y-1">
+                    <div className="flex justify-between text-[11px] text-[#CBD5E1]">
+                      <span>Array (Duplikat)</span>
+                      <span className="font-mono text-[#38BDF8]">{mods.arrayCount}x</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={1}
+                      max={6}
+                      step={1}
+                      value={mods.arrayCount}
+                      onChange={(e) => patchMod({ arrayCount: parseInt(e.target.value, 10) })}
+                      className="w-full accent-[#F97316]"
+                    />
+                  </label>
+                  {mods.arrayCount > 1 && (
+                    <div className="grid grid-cols-3 gap-1">
+                      {(['arrayOffsetX', 'arrayOffsetY', 'arrayOffsetZ'] as const).map((k, idx) => (
+                        <label
+                          key={k}
+                          className="flex items-center bg-[#0A0B10] border border-[#2A2F42] rounded px-1 py-0.5 gap-1"
+                        >
+                          <span className="text-[9px] font-bold text-[#94A3B8]">
+                            {['X', 'Y', 'Z'][idx]}
+                          </span>
+                          <input
+                            type="number"
+                            step={0.2}
+                            value={mods[k]}
+                            onChange={(e) => patchMod({ [k]: parseFloat(e.target.value) || 0 })}
+                            className="w-full bg-transparent text-white text-[10px] font-mono focus:outline-none min-w-0"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                  <label className="block space-y-1">
+                    <div className="flex justify-between text-[11px] text-[#CBD5E1]">
+                      <span>Wave Displace</span>
+                      <span className="font-mono text-[#38BDF8]">
+                        {Math.round(mods.waveDisplace * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={mods.waveDisplace}
+                      onChange={(e) => patchMod({ waveDisplace: parseFloat(e.target.value) })}
+                      className="w-full accent-[#F97316]"
+                    />
+                  </label>
+                  <div className="flex flex-wrap gap-3 text-[11px] text-[#CBD5E1]">
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={mods.wireframeOverlay}
+                        onChange={(e) => patchMod({ wireframeOverlay: e.target.checked })}
+                        className="accent-[#F97316]"
+                      />
+                      Edge Cage
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={mods.smoothShading}
+                        onChange={(e) => patchMod({ smoothShading: e.target.checked })}
+                        className="accent-[#F97316]"
+                      />
+                      Smooth
+                    </label>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Light Settings */}
             {selectedNode.light && (
@@ -1121,6 +1449,79 @@ export const NinzyStudioApp: React.FC = () => {
         onChange={handleJsonImport}
       />
 
+      {/* Unified Mode Switcher Bar: Editor 3D <-> Panggung Rig 2D */}
+      <div className="px-3 py-2 bg-[#0B0D14] border-b border-[#232635] flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-6 h-6 rounded-md bg-[#8B5CF6] flex items-center justify-center shrink-0">
+            <Box className="w-3.5 h-3.5 text-white" />
+          </div>
+          <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#E2E8F0] whitespace-nowrap">
+            NINZY 3D
+          </span>
+          <span className="hidden sm:inline text-[10px] text-[#64748B] truncate">
+            · Editor 3D &amp; Panggung Rig Terpadu
+          </span>
+        </div>
+        <div
+          role="tablist"
+          aria-label="Mode NINZY 3D"
+          className="inline-flex items-center gap-1 p-0.5 rounded-xl bg-[#07080C] border border-[#232635]"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={workspaceMode === 'editor'}
+            onClick={() => setWorkspaceMode('editor')}
+            className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+              workspaceMode === 'editor'
+                ? 'bg-[#8B5CF6] text-white'
+                : 'text-[#94A3B8] hover:text-white'
+            }`}
+          >
+            <Box className="w-3.5 h-3.5" />
+            <span>Editor 3D</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={workspaceMode === 'stage'}
+            onClick={() => {
+              setIsPlaying(false);
+              setWorkspaceMode('stage');
+            }}
+            className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+              workspaceMode === 'stage'
+                ? 'bg-[#8B5CF6] text-white'
+                : 'text-[#94A3B8] hover:text-white'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>Panggung Rig</span>
+            {sliceProject && (
+              <span
+                className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
+                  workspaceMode === 'stage'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-[#1E2235] text-[#CBD5E1]'
+                }`}
+              >
+                {sliceProject.layers.length}
+              </span>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {workspaceMode === 'stage' ? (
+        <div className="p-3 bg-[#090A0D]" data-testid="ninzy-stage-pane">
+          <Tab3DStage
+            project={sliceProject}
+            onLoadSampleAndSlice={onLoadSampleAndSlice}
+            onGoImport={onGoImport}
+          />
+        </div>
+      ) : (
+        <>
       {/* Top Studio Header */}
       <header className="px-3 py-2 bg-[#0E1017] border-b border-[#232635] flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -1199,7 +1600,7 @@ export const NinzyStudioApp: React.FC = () => {
       </header>
 
       {/* Tool & Primitive Creation Bar */}
-      <div className="px-3 py-1.5 bg-[#0A0C12] border-b border-[#232635] flex items-center justify-between gap-2 overflow-x-auto">
+      <div className="px-3 py-1.5 bg-[#0A0C12] border-b border-[#232635] flex items-center justify-between gap-2 gap-y-1.5 overflow-x-auto lg:flex-wrap">
         <div className="flex items-center gap-1 shrink-0">
           {(
             [
@@ -1285,6 +1686,13 @@ export const NinzyStudioApp: React.FC = () => {
 
         <div className="flex items-center gap-1 shrink-0">
           <span className="text-[10px] uppercase text-[#64748B] mr-1 hidden md:inline">Tambah:</span>
+          <button
+            type="button"
+            onClick={() => handleAddNode('text3d')}
+            className="px-2 py-1 rounded bg-[#2E1065] hover:bg-[#4C1D95] border border-[#A855F7]/70 text-[11px] font-semibold text-[#F3E8FF] cursor-pointer whitespace-nowrap flex items-center gap-1"
+          >
+            <Type className="w-3 h-3" /> + Teks 3D
+          </button>
           {(
             [
               ['cube', 'Kubus'],
@@ -1310,25 +1718,73 @@ export const NinzyStudioApp: React.FC = () => {
       </div>
 
       {/* Main Editor Grid: Desktop 3-col + bottom timeline; Mobile stacked with docked tabs */}
-      <div className="grid grid-cols-1 lg:grid-cols-[220px_1fr_260px] lg:h-[460px] border-b border-[#232635]">
+      <div className="grid grid-cols-1 lg:grid-cols-[220px_1fr_260px] lg:h-[460px] border-b border-[#232635] min-w-0">
         {/* Left: Hierarchy (desktop) */}
         <aside className="hidden lg:flex flex-col bg-[#0D0F16] border-r border-[#232635] min-h-0">
           {renderHierarchyPanel()}
         </aside>
 
         {/* Center: Real 3D Viewport */}
-        <main className="relative bg-[#090A0F] aspect-video lg:aspect-auto lg:h-full min-h-[220px]">
+        <main className="relative bg-[#090A0F] w-full min-w-0 overflow-hidden h-[240px] sm:aspect-video sm:h-auto lg:aspect-auto lg:h-full">
           <NinzyViewport
             ref={viewportRef}
             project={project}
             currentFrame={currentFrame}
             selectedIds={selectedIds}
             transformMode={transformMode}
+            shading={shading}
             onSelect={handleSelect}
             onTransformCommit={handleTransformCommit}
           />
+          {/* Blender-style Viewport Header Bars (Shading + Numpad View) */}
+          <div className="pointer-events-none absolute top-2 inset-x-2 flex flex-wrap items-center justify-between gap-1 z-10">
+            <div className="pointer-events-auto flex items-center gap-0.5 p-0.5 rounded-lg bg-[#0B0D14]/90 border border-[#282D42]">
+              {(
+                [
+                  ['material', 'Mat'],
+                  ['solid', 'Solid'],
+                  ['wireframe', 'Wire'],
+                  ['xray', 'X-Ray'],
+                ] as Array<[NinzyViewportShading, string]>
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setShading(id)}
+                  className={`px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-semibold cursor-pointer ${
+                    shading === id ? 'bg-[#8B5CF6] text-white' : 'text-[#94A3B8] hover:text-white'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="pointer-events-auto flex items-center gap-0.5 p-0.5 rounded-lg bg-[#0B0D14]/90 border border-[#282D42]">
+              {(
+                [
+                  ['front', '1'],
+                  ['right', '3'],
+                  ['top', '7'],
+                  ['persp', '5'],
+                ] as const
+              ).map(([view, keyLabel]) => (
+                <button
+                  key={view}
+                  type="button"
+                  title={`Tampilan ${view} (Tombol ${keyLabel})`}
+                  onClick={() => {
+                    updateCameraRig({ mode: 'free' });
+                    viewportRef.current?.setCameraView(view);
+                  }}
+                  className="px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-mono text-[#CBD5E1] hover:bg-[#1E2235] hover:text-white cursor-pointer"
+                >
+                  {keyLabel === '1' ? 'Depan' : keyLabel === '3' ? 'Kanan' : keyLabel === '7' ? 'Atas' : 'Persp'}
+                </button>
+              ))}
+            </div>
+          </div>
           {toast && (
-            <div className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-[#151826] border border-[#8B5CF6]/70 text-xs text-white shadow-lg">
+            <div className="pointer-events-none absolute bottom-2.5 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-[#151826] border border-[#8B5CF6]/70 text-xs text-white shadow-lg z-10">
               {toast}
             </div>
           )}
@@ -1497,6 +1953,49 @@ export const NinzyStudioApp: React.FC = () => {
                 >
                   Unduh .NINZY3D.JSON
                 </button>
+              </div>
+              {/* Blender Python Export */}
+              <div className="pt-3 border-t border-[#232635] space-y-2">
+                <div className="font-bold text-[#FDBA74] flex items-center justify-between">
+                  <span>Buka di Blender (Python .py)</span>
+                  <span className="text-[10px] font-normal text-[#94A3B8]">Blender 3.6 / 4.x</span>
+                </div>
+                <p className="text-[11px] text-[#94A3B8] leading-snug">
+                  Ekspor seluruh objek, teks 3D, material PBR, modifier, lampu, kamera, dan keyframe ke skrip <code className="text-[#CBD5E1]">bpy</code> siap jalan.
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const code = generateBlenderPythonScript(project);
+                      const blob = new Blob([code], { type: 'text/x-python' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `${project.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_blender.py`;
+                      a.click();
+                      setTimeout(() => URL.revokeObjectURL(url), 3000);
+                      notify('Skrip Blender (.py) diunduh.');
+                    }}
+                    className="py-2 rounded-lg bg-[#431407] hover:bg-[#7C2D12] border border-[#F97316]/60 text-[#FFEDD5] font-semibold cursor-pointer"
+                  >
+                    Unduh Skrip .PY
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(generateBlenderPythonScript(project));
+                        notify('Skrip Blender disalin ke clipboard.');
+                      } catch {
+                        notify('Gagal menyalin, gunakan Unduh Skrip .PY.');
+                      }
+                    }}
+                    className="py-2 rounded-lg bg-[#181B27] hover:bg-[#23283A] border border-[#2A2F42] text-[#CBD5E1] font-semibold cursor-pointer"
+                  >
+                    Salin Skrip .PY
+                  </button>
+                </div>
               </div>
               <div className="pt-3 border-t border-[#232635] space-y-3">
                 <div className="font-bold text-white">Render Video Animasi</div>
@@ -1687,6 +2186,8 @@ export const NinzyStudioApp: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

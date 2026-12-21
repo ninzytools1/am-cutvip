@@ -9,11 +9,20 @@ export type NinzyNodeType =
   | 'light_point'
   | 'camera'
   | 'group'
-  | 'glb';
+  | 'glb'
+  | 'text3d';
 
 export type NinzyTransformMode = 'translate' | 'rotate' | 'scale';
 
-export type NinzyEasing = 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' | 'bezier';
+export type NinzyEasing =
+  | 'linear'
+  | 'easeIn'
+  | 'easeOut'
+  | 'easeInOut'
+  | 'bezier'
+  | 'overshoot'
+  | 'bounce'
+  | 'snap';
 
 export interface Vec3 {
   x: number;
@@ -42,6 +51,9 @@ export interface NinzyMaterial {
   emissiveIntensity: number;
   opacity: number;
   wireframe: boolean;
+  preset?: string;
+  isToon?: boolean;
+  toonOutline?: boolean;
 }
 
 export interface NinzyLightProps {
@@ -56,6 +68,61 @@ export interface NinzyCameraProps {
   far: number;
 }
 
+export type NinzyText3DMaterialPreset =
+  | 'chrome'
+  | 'gold'
+  | 'neon_purple'
+  | 'neon_cyan'
+  | 'crimson_fire'
+  | 'ice_crystal'
+  | 'obsidian';
+
+export type NinzyText3DShatterStyle = 'explode' | 'vortex' | 'drop' | 'wave';
+
+export type NinzyText3DAnimMode =
+  | 'explode_reassemble'
+  | 'reassemble_intro'
+  | 'explode_hold'
+  | 'manual';
+
+export interface NinzyText3DProps {
+  text: string;
+  depth: number;
+  bevel: number;
+  letterSpacing: number;
+  materialPreset: NinzyText3DMaterialPreset;
+  shatterStyle: NinzyText3DShatterStyle;
+  animMode: NinzyText3DAnimMode;
+  shatterAmount: number;
+  force: number;
+  spin: number;
+}
+
+export type NinzyViewportShading = 'material' | 'solid' | 'wireframe' | 'xray';
+
+export interface NinzyModifiers {
+  mirrorX: boolean;
+  mirrorY: boolean;
+  mirrorZ: boolean;
+  arrayCount: number; // 1 = off, 2..6 copies
+  arrayOffsetX: number;
+  arrayOffsetY: number;
+  arrayOffsetZ: number;
+  wireframeOverlay: boolean;
+  smoothShading: boolean;
+  waveDisplace: number; // 0 = off, 0..1.0 procedural sine displacement
+  // Simple Deform & Bevel
+  twist?: number; // degrees (-360..360)
+  bend?: number; // degrees (-180..180)
+  taper?: number; // -0.9..1.2
+  bevel?: number; // 0..0.35 rounded corner radius for cube/box
+  // Geometry Scatter (InstancedMesh particles around object)
+  scatterCount?: number; // 0..120
+  scatterShape?: 'cube' | 'octa' | 'sphere' | 'star';
+  scatterRadius?: number; // 1.0..5.0
+  scatterScale?: number; // 0.05..0.5
+}
+
 export interface NinzySceneNode {
   id: string;
   name: string;
@@ -67,6 +134,10 @@ export interface NinzySceneNode {
   material: NinzyMaterial;
   light?: NinzyLightProps;
   camera?: NinzyCameraProps;
+  text3d?: NinzyText3DProps;
+  modifiers?: NinzyModifiers;
+  /** Optional Outliner collection name ('Utama', 'Efek', 'Rig', 'Latar'). */
+  collection?: string;
   /** Optional asset reference (e.g., embedded data URL or filename for GLB). */
   assetName?: string;
 }
@@ -130,6 +201,10 @@ export interface NinzyCameraRigSettings {
   shake: number;
   fov: number;
   targetNodeId: string | null;
+  focalLengthMm?: number; // 16 | 24 | 35 | 50 | 85 | 135
+  dofEnabled?: boolean;
+  dofBlur?: number; // 0..1
+  dofFocusDist?: number; // 1..20
 }
 
 export interface NinzyRenderSettings {
@@ -220,6 +295,7 @@ const DEFAULT_NAMES: Record<NinzyNodeType, string> = {
   camera: 'Kamera',
   group: 'Grup',
   glb: 'Model GLB',
+  text3d: 'Teks 3D',
 };
 
 const DEFAULT_COLORS: Partial<Record<NinzyNodeType, string>> = {
@@ -230,13 +306,25 @@ const DEFAULT_COLORS: Partial<Record<NinzyNodeType, string>> = {
   torus: '#C084FC',
   plane: '#1F2430',
   glb: '#E2E8F0',
+  text3d: '#F1F5F9',
 };
 
 export function createNode(
   type: NinzyNodeType,
   overrides: Partial<NinzySceneNode> = {}
 ): NinzySceneNode {
-  const basePosY = type === 'plane' ? 0 : type === 'light_dir' ? 6 : type === 'light_point' ? 3.5 : type === 'camera' ? 2.4 : 0.8;
+  const basePosY =
+    type === 'plane'
+      ? 0
+      : type === 'light_dir'
+        ? 6
+        : type === 'light_point'
+          ? 3.5
+          : type === 'camera'
+            ? 2.4
+            : type === 'text3d'
+              ? 1.5
+              : 0.8;
   const baseScale = type === 'plane' ? { x: 10, y: 1, z: 10 } : { x: 1, y: 1, z: 1 };
   const node: NinzySceneNode = {
     id: overrides.id ?? createUuid(),
@@ -262,8 +350,28 @@ export function createNode(
   if (type === 'camera') {
     node.camera = overrides.camera ?? { fov: 48, near: 0.1, far: 150 };
   }
+  if (type === 'text3d') {
+    node.text3d = overrides.text3d ?? {
+      text: 'NINZY',
+      depth: 0.38,
+      bevel: 0.04,
+      letterSpacing: 0.14,
+      materialPreset: 'chrome',
+      shatterStyle: 'explode',
+      animMode: 'explode_reassemble',
+      shatterAmount: 0,
+      force: 2.8,
+      spin: 2.2,
+    };
+  }
   if (overrides.assetName) {
     node.assetName = overrides.assetName;
+  }
+  if (overrides.modifiers) {
+    node.modifiers = { ...overrides.modifiers };
+  }
+  if (overrides.collection) {
+    node.collection = overrides.collection;
   }
   return node;
 }

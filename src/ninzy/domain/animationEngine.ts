@@ -63,6 +63,21 @@ export function evaluateEasing(t: number, easing: NinzyEasing, bezier?: NinzyBez
       return 1 - Math.pow(1 - u, 3);
     case 'easeInOut':
       return u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+    case 'overshoot': {
+      const c1 = 1.70158;
+      const c3 = c1 + 1;
+      return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
+    }
+    case 'bounce': {
+      const n1 = 7.5625;
+      const d1 = 2.75;
+      if (u < 1 / d1) return n1 * u * u;
+      if (u < 2 / d1) return n1 * (u - 1.5 / d1) * (u - 1.5 / d1) + 0.75;
+      if (u < 2.5 / d1) return n1 * (u - 2.25 / d1) * (u - 2.25 / d1) + 0.9375;
+      return n1 * (u - 2.625 / d1) * (u - 2.625 / d1) + 0.984375;
+    }
+    case 'snap':
+      return u === 0 ? 0 : u === 1 ? 1 : u < 0.5 ? Math.pow(2, 20 * u - 10) / 2 : (2 - Math.pow(2, -20 * u + 10)) / 2;
     case 'bezier':
       return cubicBezierEase(u, bezier?.x1 ?? 0.42, bezier?.y1 ?? 0, bezier?.x2 ?? 0.58, bezier?.y2 ?? 1);
     default:

@@ -1,13 +1,12 @@
 import React, { useState } from 'react';
-import { Box, Clapperboard, Eraser, Maximize2, Music } from 'lucide-react';
+import { Clapperboard, Eraser, Maximize2, Music } from 'lucide-react';
 import type { SliceProject } from '../core/types';
-import { Tab3DStage } from './Tab3DStage';
 import { AutoLyricPanel } from './studio/AutoLyricPanel';
 import { MangaCleanerPanel } from './studio/MangaCleanerPanel';
 import { XmlResizerPanel } from './studio/XmlResizerPanel';
-import { NinzyStudioApp } from '../ninzy/ui/NinzyStudioApp';
+import { Tab3DStage } from './Tab3DStage';
 
-export type StudioToolId = 'resizer' | 'manga' | 'lyric' | 'stage3d' | 'ninzy3d';
+export type StudioToolId = 'resizer' | 'manga' | 'lyric' | 'ninzy3d';
 
 interface TabStudioToolsProps {
   currentProjectXml: string;
@@ -28,7 +27,6 @@ export const TabStudioTools: React.FC<TabStudioToolsProps> = ({
     { id: 'resizer', label: 'Resize XML', icon: Maximize2 },
     { id: 'manga', label: 'Teks Manga', icon: Eraser },
     { id: 'lyric', label: 'Lirik XML', icon: Music },
-    { id: 'stage3d', label: 'Panggung 3D', icon: Box },
     { id: 'ninzy3d', label: 'NINZY 3D', icon: Clapperboard },
   ];
 
@@ -42,7 +40,7 @@ export const TabStudioTools: React.FC<TabStudioToolsProps> = ({
         <div
           role="tablist"
           aria-label="Pilih alat Studio AM"
-          className="grid grid-cols-2 sm:grid-cols-5 gap-1 p-1 rounded-xl bg-[#0D0F14] border border-[#252934] md:min-w-[610px]"
+          className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-xl bg-[#0D0F14] border border-[#252934] md:min-w-[500px]"
         >
           {tools.map((tool) => {
             const Icon = tool.icon;
@@ -55,8 +53,6 @@ export const TabStudioTools: React.FC<TabStudioToolsProps> = ({
                 aria-selected={selected}
                 onClick={() => setActiveTool(tool.id)}
                 className={`min-h-[42px] px-2.5 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
-                  tool.id === 'ninzy3d' ? 'col-span-2 sm:col-span-1 ' : ''
-                }${
                   selected
                     ? tool.id === 'ninzy3d'
                       ? 'bg-[#8B5CF6] text-white'
@@ -75,14 +71,13 @@ export const TabStudioTools: React.FC<TabStudioToolsProps> = ({
       {activeTool === 'resizer' && <XmlResizerPanel currentProjectXml={currentProjectXml} />}
       {activeTool === 'manga' && <MangaCleanerPanel />}
       {activeTool === 'lyric' && <AutoLyricPanel />}
-      {activeTool === 'stage3d' && (
+      {activeTool === 'ninzy3d' && (
         <Tab3DStage
           project={project}
           onLoadSampleAndSlice={onLoadSampleAndSlice}
           onGoImport={onGoImport}
         />
       )}
-      {activeTool === 'ninzy3d' && <NinzyStudioApp />}
     </div>
   );
 };
